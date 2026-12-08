@@ -23,7 +23,7 @@ function check(name, fn) {
   }
 }
 
-// 2026-12-07 本机落盘值（D:\dsh-home\.codearts-board-state.json 的
+// 2026-12-07 实测落盘值（<DSH_HOME>/.codearts-board-state.json 的
 // budgetObservation.worstRatio 原值），与内存值的关系就是这次要处理的真实场景。
 const PERSISTED = 1.212642446467645
 const IN_MEMORY_AFTER_RESTART = 0

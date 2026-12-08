@@ -1,0 +1,26 @@
+# npm 打包排除（2026-12-08 加）
+#
+# 为什么需要：package.json 的 files 字段只写了 ["lib"]，而 lib/ 下面躺着十几份
+# 手工备份（adapter.js.bak-before-* 等，合计约 3 MB）。files 是「目录全收」语义，
+# .gitignore 管不到它 —— 实测 npm pack 会把这些备份一起打进包里。
+# 这些备份是回滚点，不该跟发行版走，所以在这里显式排掉。
+
+*.bak
+*.bak-*
+backup-*.js
+baseline-*.sha256*
+
+# 测试不进发行包（npm test 在仓库里跑，不需要随包分发）
+test/
+
+# 运行时状态与本地数据
+.data/
+_bak/
+backups/
+_ui_opt_base.sha1
+
+# 杂项
+*.log
+*.tgz
+.DS_Store
+Thumbs.db

@@ -1,0 +1,26 @@
+# 发布时不该入库的东西
+#
+# 2026-12-08 加：这个目录要单独发成 GitHub 仓库（dsh plugin add github:... 只认
+# 仓库根目录的 manifest），所以下面这些必须挡在门外。
+
+# 运行时状态：dns-cache.json 里存着本机实际解析到的网关 IP，
+# 属于「我这台机器的网络痕迹」，不该出现在公开仓库里。
+.data/
+_ui_opt_base.sha1
+
+# 手工备份：Git 本身就是历史，这些不再入库（磁盘上照旧保留）
+backups/
+_bak/
+*.bak
+*.bak-*
+backup-*.js
+baseline-*.sha256*
+
+# 依赖与产物
+node_modules/
+*.tgz
+*.log
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db

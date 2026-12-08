@@ -1,0 +1,134 @@
+# dsh-codearts-board
+
+华为云 CodeArts（码道）看板：**积分余额 / 每日签到 / 多账号选号 / 用量账本 / 输入预算闸门**，外加把 CodeArts 注册成 DSH 的一个 LLM provider。
+
+只读签名直连 `snap-access` 网关（SDK-HMAC-SHA256），不复制任何 CodeArts 业务逻辑。凭据只从环境变量或 `$DSH_HOME` 下的凭据文件读，不进日志、不进响应、不进任何落盘产物；界面里永远只出现 AK 前 4 位加星号。
+
+```
+dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board
+```
+
+装完重启那个 profile 即可，卡片出现在插件面板里。
+
+---
+
+## 它能做什么
+
+| 能力 | 说明 |
+| --- | --- |
+| 积分看板 | 余额、今日消耗、签到状态；一键领每日 1000 分（幂等：不可领就不发请求） |
+| 多账号 | 账号池 + 按余额选号；积分耗尽的号自动标 0 并换下一个，同一轮重发，用户看不到失败 |
+| 用量账本 | 每次请求的入/出/缓存命中/思考 token、耗时、TTFT、排队时长，按天/号/模型汇总 |
+| 模型开关 | 抓网关全量目录，勾选决定哪些进下拉；带倍率与单价，存盘即生效、不用重启 |
+| 输入预算闸门 | 按「真实 token 预算 ÷ 估算放大系数」裁剪历史，估算系数随实测自动校准 |
+| 超窗自救 | 上游回输入超窗时，当场反推下界、裁小、重发一次，而不是整轮失败 |
+
+九个路由（`/plugins/dsh-codearts-board/` 下）：`status` `checkin` `probe` `accounts` `orphans` `usage` `models` `dns` `e2e`。
+
+---
+
+## 输入预算闸门：这一版在解决什么
+
+CodeArts 网关的输入硬墙是 `1048576` token，超了回：
+
+```
+InferHub.ModelArts.81001.400: input token limit is 1048576
+```
+
+麻烦在于**上游不给 usage**。所以「真实 token 是多少」测不到，只能估。而估算器在中文和 JSON 上系统性偏低，偏低就要么白裁历史、要么撞墙。
+
+这个插件的处理分三层：
+
+**1. 估算侧放大系数（不是窗口余量）**
+
+误差是估算器的属性，不是窗口的属性。按窗口留百分比，窗口越大留的绝对值越多、小窗口又不够。所以改成对**估算值**乘一个系数：
+
+```
+估算侧预算 = (窗口 − 输出预留 − 2% 边角) ÷ 系数
+```
+
+系数下限 1.2（覆盖实测最坏低估 1.1667），进程内采到更坏的比值就 `×1.05` 抬到它之上，上限 1.5。
+
+**2. 按体积分段取系数**
+
+实测比值随体积非线性：52 万档 1.087、65 万档 1.023、75–80 万档 1.21。拿 75 万档的系数去卡一次 52 万的请求，等于凭空多裁 11% 的可用预算。
+
+所以分四段（`lt-150k` / `150k-400k` / `400k-700k` / `gte-700k`），**只许放宽**：段内样本不足 2 条退回全局、取 `min(全局, 本段)`、且必须真的多留了消息（`keptGain > 0`）才计数。
+
+**3. 超窗之后就地自救**
+
+撞墙那一刻能确定「真实 > 上限」，于是反推下界：
+
+```
+impliedFloor = 上限 ÷ 这一发的估算体积
+```
+
+按下界 ×1.05 抬系数，同时叠一道 15% 保险步进（下界是推出来的，估算器在长 payload 上可能非线性），两者取更小的预算重裁后重发一次。HTTP 400 与 SSE 流内两条通道都接；流内那条要求「一个字都没交付」才允许重发，否则用户会看到两份内容。
+
+三条护栏：本轮只重发一次、重裁后仍塞不下就放弃、放弃时把失败原因钉进账本（前端据此标「已自救」而不是红色故障）。
+
+---
+
+## 账本与观测
+
+`/models` 的 `inputBudgetStats` 直接回答这些问题，不用翻日志：
+
+```
+calls / trimmedCalls / lastTrim            闸门动过几次、最近裁了多少
+worstRatio / restoredRatio                 实测低估幅度，以及它有没有跨重启接回来
+estimateScale.{floor,cap,current}          系数现在多保守
+overshootShrinkCalls / lastOvershootShrink 超窗自救救过几次、哪条通道、前后系数
+bandRelaxCalls / lastBandRelax             分段放宽真的生效过几次、多留几条
+overDeclared.{risky,benign}                发得比模型自报窗口还大的次数（分真风险/已证伪）
+lastDowngrade                              撞 504 后静默换过模型的那一次
+lastTurn                                   上轮思考字数、等正文多久、思考占输出比例
+```
+
+这些都进落盘指纹，热重载和重启都不丢。
+
+---
+
+## 测试
+
+```bash
+npm test
+```
+
+24 个文件、154 条断言，全部离线（不发真实请求、不读凭据）。其中：
+
+- `overshoot-shrink.test.mjs` —— 自救算式、分段语义、接线结构、账本字段
+- `overshoot-e2e.test.mjs` —— 注入假传输层跑完整 `stream()`：81001 → 裁小 → 重发 → 拿到正文；连撞两次只重试一次；已吐正文不重发
+- `estimate-scale.test.mjs` / `worst-ratio-restore.test.mjs` —— 系数校准与落盘恢复
+
+关键判据都做过变异验证（把实现改回旧写法，测试必须变红）。
+
+---
+
+## 配置
+
+凭据二选一：
+
+1. 环境变量 `CODEARTS_AK` / `CODEARTS_SK`
+2. `$DSH_HOME/.codearts-aksk.json`，形状：
+
+```json
+{ "accounts": [ { "name": "主号", "ak": "…", "sk": "…" } ] }
+```
+
+模型开关存在 `$DSH_HOME/.codearts-models.json`，界面上的勾选框写的就是它。
+
+`$DSH_HOME` 的解析顺序：环境变量 → `%USERPROFILE%\.dsh` → `%USERPROFILE%`。
+
+---
+
+## 与上游的关系
+
+这个插件在 adapter 边界上认了几种宿主分类器不认的超窗措辞（`input token limit is …`、`Tokenizer encode failed`），并把它们归成 `CONTEXT_WINDOW_EXCEEDED`，从而能走自救。
+
+上游的分类器目前只认 `context length/window` 这类措辞。相关讨论：#3399、#6361、#10953、#14231。
+
+---
+
+## 许可
+
+MIT

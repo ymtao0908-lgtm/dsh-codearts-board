@@ -1,0 +1,400 @@
+// 离线渲染 dsh-codearts-board 的卡片：假 React + 假 fetch，把卡片文字按顺序打出来。
+// 用途：改完 client.js 后，在看不到 GUI 的情况下确认新加的几行真的渲染出来了、没有抛错。
+import vm from 'node:vm';
+import fs from 'node:fs';
+
+const CLIENT = new URL('../lib/client.js', import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/, (m) => m.slice(1));
+const src = fs.readFileSync(CLIENT, 'utf8');
+
+// ---------- 假 React ----------
+const instances = new Map();
+let cur = null;
+let dirty = false;
+const effects = [];
+const sameDeps = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+const react = {
+  createElement(type, props, ...children) {
+    return { type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false) };
+  },
+  useState(init) {
+    const i = cur.idx++;
+    const h = cur.hooks;
+    if (!(i in h)) h[i] = { v: typeof init === 'function' ? init() : init };
+    const set = (u) => {
+      const nv = typeof u === 'function' ? u(h[i].v) : u;
+      if (nv !== h[i].v) { h[i].v = nv; dirty = true; }
+    };
+    return [h[i].v, set];
+  },
+  useRef(init) {
+    const i = cur.idx++;
+    if (!(i in cur.hooks)) cur.hooks[i] = { current: init };
+    return cur.hooks[i];
+  },
+  useMemo(fn, deps) {
+    const i = cur.idx++;
+    const h = cur.hooks;
+    if (h[i] && sameDeps(deps, h[i].deps)) return h[i].v;
+    const v = fn();
+    h[i] = { v, deps };
+    return v;
+  },
+  useCallback(fn, deps) { return react.useMemo(() => fn, deps); },
+  useEffect(fn, deps) {
+    const i = cur.idx++;
+    const h = cur.hooks;
+    if (h[i] && sameDeps(deps, h[i].deps)) return;
+    h[i] = { deps };
+    effects.push(fn);
+  },
+  Fragment: 'fragment',
+};
+function render(node, path) {
+  if (Array.isArray(node)) return node.map((n, i) => render(n, path + '/' + i));
+  if (node === null || node === undefined || node === false) return null;
+  if (typeof node !== 'object') return String(node);
+  if (typeof node.type === 'function') {
+    let inst = instances.get(path);
+    if (!inst) { inst = { hooks: [], idx: 0 }; instances.set(path, inst); }
+    inst.idx = 0;
+    const prev = cur;
+    cur = inst;
+    const out = node.type(node.props);
+    cur = prev;
+    return render(out, path + '/');
+  }
+  return { node, kids: node.children.map((c, i) => render(c, path + '/' + i)) };
+}
+function textOf(tree) {
+  if (tree === null) return '';
+  if (typeof tree === 'string') return tree;
+  if (Array.isArray(tree)) return tree.map(textOf).filter(Boolean).join(' | ');
+  const own = tree.node && tree.node.type === 'fragment' ? '' : '';
+  return [own, ...tree.kids.map(textOf)].filter(Boolean).join(' | ');
+}
+function find(tree, pred) {
+  if (tree === null || typeof tree === 'string') return null;
+  if (Array.isArray(tree)) { for (const t of tree) { const r = find(t, pred); if (r) return r; } return null; }
+  if (tree.node && pred(tree.node)) return tree.node;
+  for (const k of tree.kids) { const r = find(k, pred); if (r) return r; }
+  return null;
+}
+
+// ---------- 假环境 ----------
+let mod = null;
+const sandbox = {
+  console,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 0,
+  clearInterval: () => {},
+  Date,
+  Math,
+  JSON,
+  Object,
+  Array,
+  String,
+  Number,
+  Promise,
+  Error,
+  fetch: async (url) => ({ status: 200, ok: true, json: async () => fixtureFor(String(url)) }),
+  require: (id) => { if (id === 'react') return react; throw new Error('no module ' + id); },
+  document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+  window: null,
+};
+sandbox.window = {
+  __ModuleLoader__: { load(m) { mod = m; } },
+  addEventListener() {},
+  removeEventListener() {},
+  confirm: () => false,
+};
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(src, sandbox, { filename: CLIENT });
+const m = mod.factory(sandbox.require);
+
+// ---------- 假数据（照 2026-11-27 17:3x 的真实数字） ----------
+const rows = [
+  ['默认', 6518.51, 19081.49, 25600, 0],
+  ['小号4700', 9100, 4500, 13600, 0],
+  ['新号7600', 10024.01, 5575.99, 15600, 76.21],
+  ['二号(13600)', 10037.93, 3562.07, 13600, 87.65],
+  ['三号(13600)', 10032.5, 3567.5, 13600, 95.91],
+  ['五号(15600)', 10034.98, 5565.02, 15600, 80.18],
+  ['四号(15600)', 10037.35, 5562.65, 15600, 91.61],
+  ['六号(15600)', 10033.07, 5566.93, 15600, 0],
+  ['新号2600', 9992.39, 2607.61, 12600, 0],
+  ['九号', 9600, 0, 9600, 0],
+];
+const accounts = rows.map(([name, remain, used, amount, today], i) => ({
+  name,
+  temporary: false,
+  error: null,
+  credits: process.env.NO_AMOUNT ? { remain } : { remain, used, amount },
+  usage: { usedToday: today, day: '2026-11-27' },
+  checkin: { title: '每日签到', amount: 1000, alreadyClaimed: true, claimable: false },
+}));
+const status = {
+  ok: true,
+  accountName: '默认',
+  accounts,
+  credits: accounts[0].credits,
+  usage: accounts[0].usage,
+  checkin: accounts[0].checkin,
+  quotaEvents: [],
+  orphanSlots: [],
+  // 「上次签到」一行（2026-11-28）。日期用本机今天，与服务端 localDay() 同口径。
+  lastCheckin: {
+    at: Date.now(),
+    day: (() => {
+      const d = new Date();
+      const p = (x) => (x < 10 ? '0' : '') + x;
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    })(),
+    kind: 'all',
+    total: 3,
+    claimedCount: 1,
+    gained: 1000,
+    alreadyCount: 1,
+    failedCount: 1,
+    results: [
+      { name: '默认', akMasked: 'AB***YZ', ok: true, claimed: true, reason: '', credit: 1000, error: '' },
+      { name: '二号', akMasked: 'CD***WX', ok: true, claimed: false, reason: 'already-claimed', credit: null, error: '' },
+      { name: '三号', akMasked: 'EF***UV', ok: false, claimed: false, reason: '', credit: null, error: 'claim-empty-response' },
+    ],
+  },
+};
+const usage = {
+  ok: true,
+  firstDay: '2026-11-27',
+  retainedDays: 60,
+  creditsSince: '2026-11-27',
+  creditsToday: 505.11,
+  names: {},
+  today: { requests: 60, input: 900000, cached: 3000000, output: 60000, cacheRate: 0.75, hours: [], byAccount: [{ key: 'k1', requests: 60, input: 900000, cached: 3000000, output: 60000, cacheRate: 0.75, credits: 505.11 }], byModel: [] },
+  series: [
+    { day: '2026-11-27', input: 900000, cached: 3000000, output: 60000, requests: 60, credits: 505.11 },
+  ],
+  hours: [],
+  recent: [],
+};
+// 临时替换 /status 的假数据（下面「上次签到」的几段用）；null = 用默认那份。
+let statusOverride = null;
+function fixtureFor(url) {
+  if (process.env.LIVE_STATUS) {
+    if (url.endsWith('/status')) return JSON.parse(fs.readFileSync(process.env.LIVE_STATUS, 'utf8'));
+  }
+  if (url.endsWith('/status')) return statusOverride || status;
+  if (url.endsWith('/usage')) return usage;
+  return { ok: false, error: 'no fixture for ' + url };
+}
+
+// ---------- 跑 ----------
+let Card = null;
+const ctx = {
+  inject(deps, cb) {
+    const slots = {
+      inject(slot, gen) { for (const x of gen()) Card = x; },
+      register(meta, comp) { return comp; },
+    };
+    cb({ slots });
+  },
+};
+m.apply(ctx);
+await new Promise((r) => setTimeout(r, 30)); // registerCard 是 fetch 之后再注册，等一下
+if (!Card) { console.log('FAIL: card not registered'); process.exit(1); }
+
+// 换掉 /status 的假数据并**重新挂载**卡片。
+//
+// 为什么要重新挂载：这个假 React 按组件路径缓存 hook 槽位（instances），
+// 卡片自己的 state 也就在里面。只改 fixture 不重挂，组件不会重新走一次
+// 首屏 load()，看到的还是上一份数据 —— 断言就成了「在验旧数据」。
+// 清空 instances 等于让 React 把组件当新挂载的，effect 会再跑一遍。
+async function remountWith(nextStatus, label) {
+  statusOverride = nextStatus;
+  instances.clear();
+  return settle(label);
+}
+
+async function settle(label) {
+  for (let round = 0; round < 12; round++) {
+    dirty = false;
+    effects.length = 0;
+    let tree;
+    try { tree = render({ type: Card, props: {} }, 'root'); }
+    catch (e) { console.log('RENDER THROW at ' + label + ': ' + (e && e.stack || e)); process.exit(1); }
+    for (const fn of effects) fn();
+    await new Promise((r) => setTimeout(r, 15));
+    if (!dirty && effects.length === 0) return tree;
+  }
+  return render({ type: Card, props: {} }, 'root');
+}
+
+let tree = await settle('first');
+const all = textOf(tree);
+const lines = all.split(' | ').filter((x) => x.trim());
+console.log('--- 汇总条 / 今天 / 签到 相关行（' + (process.env.NO_AMOUNT ? '旧服务端：账号行不带 amount' : '新服务端') + '）---');
+for (const l of lines) if (/合计|今天|今日|已签|可领|对不上账|这三项|积分余额/.test(l)) console.log('  ' + l);
+
+// 「上次签到」一行（2026-11-28 加）：有当天记录就必须画出来，且带上出错那个号的原因。
+{
+  const hit = lines.find((x) => x.includes('上次签到'));
+  console.log('--- 上次签到行 ---');
+  console.log('  ' + (hit || '(没画出来)'));
+  if (!hit) {
+    console.log('FAIL: 上次签到一行没渲染出来');
+    process.exit(1);
+  }
+  // LIVE_STATUS 模式下喂的是真实 payload，fixture 那段断言不适用 ——
+  // 只检查「这行画出来了、格式像样」，不去套假数据里的数字。
+  if (process.env.LIVE_STATUS) {
+    if (!/上次签到 \d\d:\d\d/.test(hit)) {
+      console.log('FAIL: 真实数据下「上次签到」格式不对');
+      process.exit(1);
+    }
+    console.log('  真实数据 → 格式正常  OK');
+  } else for (const must of ['1/3 个号签上', '+1000', '1 个出错', '三号：claim-empty-response']) {
+    if (!hit.includes(must)) {
+      console.log('FAIL: 上次签到行缺「' + must + '」');
+      process.exit(1);
+    }
+  }
+}
+// LIVE_STATUS 模式下喂的是真实 payload，下面这几段靠改 fixture 造出来的
+// 形态验不了（fixtureFor 会优先返回那个真实文件）—— 跳过，别误报失败。
+if (!process.env.LIVE_STATUS) {
+
+// 昨天的记录不该画（对今天没有参考价值）。
+{
+  const fresh = Object.assign({}, status, {
+    lastCheckin: Object.assign({}, status.lastCheckin, { day: '2000-01-01' }),
+  });
+  tree = await remountWith(fresh, 'stale-lastcheckin');
+  if (textOf(tree).includes('上次签到')) {
+    console.log('FAIL: 昨天的记录不该画出来');
+    process.exit(1);
+  }
+  tree = await remountWith(null, 'restore-lastcheckin');
+  console.log('  昨天的记录 → 不画  OK');
+}
+// 没有记录时也不画。
+{
+  tree = await remountWith(Object.assign({}, status, { lastCheckin: null }), 'null-lastcheckin');
+  if (textOf(tree).includes('上次签到')) {
+    console.log('FAIL: 没有记录时不该画');
+    process.exit(1);
+  }
+  tree = await remountWith(null, 'restore2-lastcheckin');
+  console.log('  没有记录 → 不画  OK');
+}
+
+// 需本人操作的活动不能算成「自动可领」（2026-11-29）。
+//
+// 实测 CUSTOM#58 在号上是 claimable=true，但接口去领会回 42305
+//「同身份证账号已参与抽奖」—— 这类活动只能本人到活动页做。收起态上
+// 把它算进「可领 N 笔 +X」会让人以为点一下就到账，点完却失败。
+{
+  const selfOnly = Object.assign({}, status, {
+    activities: [
+      {
+        campaignId: 58, type: 'CUSTOM', title: '提交作品抽取咖啡券',
+        amount: 400, claimable: true, status: 'ELIGIBLE',
+        description: 'x', jumpUrl: null, endTime: '2026-12-05T16:00:00Z', pendingCount: 0,
+      },
+    ],
+  });
+  tree = await remountWith(selfOnly, 'self-only-act');
+  const t1 = textOf(tree);
+  if (!t1.includes('可领的都需本人操作')) {
+    console.log('FAIL: 只有需本人操作的活动时，收起态应写「可领的都需本人操作」');
+    process.exit(1);
+  }
+  if (t1.includes('可领 1 笔')) {
+    console.log('FAIL: 不该把需本人操作的活动算成「可领 N 笔」');
+    process.exit(1);
+  }
+  console.log('  只有需本人操作的活动 → 不算「可领」  OK');
+
+  // 两者并存时：真能领的照常报，另一类单独标一句。
+  const both = Object.assign({}, status, {
+    activities: [
+      { campaignId: 40, type: 'USER_LOGIN', title: '每日签到', amount: 1000,
+        claimable: true, status: 'ELIGIBLE', description: '', jumpUrl: null, endTime: null, pendingCount: 0 },
+      { campaignId: 58, type: 'CUSTOM', title: '提交作品抽取咖啡券', amount: 400,
+        claimable: true, status: 'ELIGIBLE', description: 'x', jumpUrl: null, endTime: null, pendingCount: 0 },
+    ],
+  });
+  tree = await remountWith(both, 'both-act');
+  const t2 = textOf(tree);
+  if (!t2.includes('可领 1 笔 +1000')) {
+    console.log('FAIL: 真可领的那笔应报「可领 1 笔 +1000」');
+    process.exit(1);
+  }
+  if (!t2.includes('1 笔需本人操作 +400')) {
+    console.log('FAIL: 需本人操作的那笔应单独标出');
+    process.exit(1);
+  }
+  console.log('  真可领 + 需本人操作 并存 → 分开报  OK');
+
+
+  // displayConfig 没给 jumpUrl 时，用描述正文里捡到的链接当「去活动页」的门
+  // （2026-11-29）。实测 CUSTOM#58 就是这种：入口只写在 description 的
+  // markdown 链接里，不兜底的话卡片说「去参与」却没有可点的门。
+  const withDescUrl = Object.assign({}, status, {
+    activities: [
+      {
+        campaignId: 58, type: 'CUSTOM', title: '提交作品抽取咖啡券',
+        amount: 400, claimable: true, status: 'ELIGIBLE',
+        description: '完成[实名认证](https://account.huaweicloud.com/x)，[活动详情](https://developer.huaweicloud.com/competition/1)。',
+        jumpUrl: null, descUrl: 'https://developer.huaweicloud.com/competition/1',
+        endTime: null, pendingCount: 0,
+      },
+    ],
+  });
+  tree = await remountWith(withDescUrl, 'desc-url-act');
+  {
+    // 用文件自带的 find()：render 出来的树是 {node, kids} 包装结构，
+    // 直接遍历 node.type 是匹配不到的（这里踩过一次）。
+    // 谓词拿到的是裸 node，textOf 只吃 {node, kids} 包装树，所以这里自己拼文字。
+    const nodeText = (n) => (n.children || []).map((c) => (typeof c === 'string' ? c : nodeText(c))).join(' ')
+    const btn2 = find(tree, (n) => n.props && typeof n.props.onClick === 'function' && nodeText(n).includes('全部活动'))
+    if (btn2) {
+      // 不能走 settle：它会重置实例缓存（等于重新挂载），活动区又缩回收起状态、
+      // 列表就看不见了。展开后直接重渲染即可。
+      btn2.props.onClick({ preventDefault() {} })
+      for (let k = 0; k < 4; k++) {
+        dirty = false
+        effects.length = 0
+        tree = render({ type: Card, props: {} }, 'root')
+        for (const fn of effects) fn()
+        await new Promise((r) => setTimeout(r, 10))
+      }
+    }
+    const link = find(tree, (n) => n.type === 'a' && String(n.props.href || '').startsWith('https://'))
+    if (!link) {
+      console.log('FAIL: descUrl 存在时应画出一个「去活动页」链接');
+      process.exit(1);
+    }
+    if (!String(link.props.href).includes('competition')) {
+      console.log('FAIL: 链接应指向描述里那条活动详情');
+      process.exit(1);
+    }
+    if (!nodeText(link).includes('去活动页')) {
+      console.log('FAIL: 链接文案应是「去活动页 →」');
+      process.exit(1);
+    }
+    console.log('  descUrl → 画出可点的「去活动页」  OK');
+  }
+  tree = await remountWith(null, 'restore-act2');
+}
+
+}  // end of !LIVE_STATUS block
+
+// 展开「本机用量账本」
+const head = find(tree, (n) => n.props && typeof n.props.onClick === 'function' && n.children.some((c) => typeof c === 'string' && c.includes('本机用量账本')));
+if (!head) { console.log('FAIL: ledger head not found'); process.exit(1); }
+head.props.onClick({ preventDefault() {} });
+tree = await settle('ledger-open');
+console.log('--- 账本展开后 ---');
+for (const l of textOf(tree).split(' | ').filter((x) => x.trim())) if (/账本|积分：|今天 \d+ 次/.test(l)) console.log('  ' + l);
+console.log('OK');

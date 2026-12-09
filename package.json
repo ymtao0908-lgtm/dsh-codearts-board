@@ -16,7 +16,9 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node test/run-all.mjs"
+    "test": "node test/run-all.mjs",
+    "preflight": "bash scripts/preflight.sh",
+    "check-manifest": "node scripts/check-manifest.mjs"
   },
   "dsh": {
     "runtime": "host",
@@ -34,7 +36,10 @@
     "locale",
     "cordis.patch.yml",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
   ],
   "repository": {
     "type": "git",

@@ -1,0 +1,193 @@
+// worstRatio 衰减 + 样本落盘的测试（2026-12-09）。
+//
+// 守两件事：
+//   ① decayWorstRatio 的三条规矩（缓冲必须满、必须明显低于、留 5% 缓冲）；
+//   ② 样本真的会落盘、真的会接回来 —— 这是「重启后闸门莫名变保守」的根因。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createCodeArtsAdapter, forTest as T } from '../lib/adapter.js'
+
+const SELF_PATH = fileURLToPath(import.meta.url)
+const INDEX_SRC = readFileSync(join(dirname(SELF_PATH), '..', 'lib', 'index.js'), 'utf8')
+
+const results = []
+function check(name, fn) {
+  try {
+    fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, error: (error && error.stack) || String(error) })
+  }
+}
+
+const CAP = 40
+function fullSamples(maxRatio, n = CAP) {
+  const out = []
+  for (let i = 0; i < n; i += 1) {
+    out.push({ at: Date.now(), model: 'm', estimated: 100000, actual: Math.round(100000 * maxRatio) })
+  }
+  return out
+}
+
+check('缓冲没满 → 不衰减（还在攒，此时的最大值不代表分布）', () => {
+  const samples = fullSamples(1.0, 10)
+  const r = T.decayWorstRatio(1.30, samples, CAP)
+  assert.equal(r.decayed, false)
+  assert.equal(r.reason, 'buffer-not-full')
+  assert.equal(r.next, 1.30)
+})
+
+check('缓冲满且最大值明显更低 → 衰减到 max(缓冲最大值×1.05, 下限)', () => {
+  const samples = fullSamples(1.10)
+  const r = T.decayWorstRatio(1.30, samples, CAP)
+  assert.equal(r.decayed, true)
+  assert.equal(r.reason, 'decayed')
+  // 1.10×1.05 = 1.155，但下限是 1.2 —— 取下限。
+  // 这不是「衰减没生效」，而是「衰减的目标本来就不该低于保守下限」。
+  const expected = Math.max(1.10 * 1.05, T.INPUT_ESTIMATE_FLOOR)
+  assert.ok(Math.abs(r.next - expected) < 1e-9, `衰减后应约 ${expected}，实际 ${r.next}`)
+})
+
+check('缓冲最大值高于下限时，衰减落在 缓冲最大值×1.05 而不是下限', () => {
+  const samples = fullSamples(1.20) // 1.20×1.05 = 1.26 > 1.2
+  const r = T.decayWorstRatio(1.40, samples, CAP)
+  assert.equal(r.decayed, true)
+  assert.ok(Math.abs(r.next - 1.26) < 1e-9, `应约 1.26，实际 ${r.next}`)
+})
+
+check('缓冲最大值仍撑着当前值 → 不动（不能凭噪声往下调）', () => {
+  const samples = fullSamples(1.30)
+  const r = T.decayWorstRatio(1.30, samples, CAP)
+  assert.equal(r.decayed, false)
+  assert.equal(r.reason, 'still-supported')
+  assert.equal(r.next, 1.30)
+})
+
+check('缓冲最大值只差一点点 → 也不动（×1.05 缓冲会盖住它）', () => {
+  // bufferMax=1.25 → floor=1.3125 > 1.30，不该衰减
+  const samples = fullSamples(1.25)
+  const r = T.decayWorstRatio(1.30, samples, CAP)
+  assert.equal(r.decayed, false)
+  assert.equal(r.reason, 'still-supported')
+})
+
+check('衰减有下限：不会掉到 INPUT_ESTIMATE_FLOOR 以下', () => {
+  const samples = fullSamples(0.5) // 极端低估
+  const r = T.decayWorstRatio(1.30, samples, CAP)
+  assert.equal(r.decayed, true)
+  assert.ok(r.next >= T.INPUT_ESTIMATE_FLOOR, `衰减后 ${r.next} 低于下限 ${T.INPUT_ESTIMATE_FLOOR}`)
+})
+
+check('全是坏样本 → 不衰减（没有可用证据时保持不动）', () => {
+  // 构造「条数够 CAP、但一条都不合法」：全部 est/actual 非正。
+  const samples = []
+  for (let i = 0; i < CAP; i += 1) samples.push({ estimated: 0, actual: 0 })
+  const r = T.decayWorstRatio(1.30, samples, CAP)
+  assert.equal(r.decayed, false)
+  assert.equal(r.reason, 'no-usable-samples')
+})
+
+check('空样本 / 非数组 → 不崩、不动', () => {
+  for (const bad of [[], null, undefined, 'x', 42]) {
+    const r = T.decayWorstRatio(1.30, bad, CAP)
+    assert.equal(r.decayed, false)
+    assert.equal(r.next, 1.30)
+  }
+})
+
+check('真实场景：线上那组数应该触发衰减', () => {
+  // 线上：worstRatio 1.2126，缓冲里 40 条最大值 1.1197
+  const samples = []
+  for (let i = 0; i < CAP; i += 1) {
+    const ratio = i === 0 ? 1.1197 : 0.98 + (i / CAP) * 0.1
+    samples.push({ at: Date.now(), model: 'deepseek-v4.1-flash-1017', estimated: 200000, actual: Math.round(200000 * ratio) })
+  }
+  const r = T.decayWorstRatio(1.212642446467645, samples, CAP)
+  assert.equal(r.decayed, true, '线上那组数应该被判为「已无样本支撑」')
+  assert.ok(r.next < 1.212642446467645, '衰减后必须比原值小')
+  assert.ok(r.next >= 1.2, '不能低于下限 1.2')
+})
+
+// ---- 落盘 / 恢复 ------------------------------------------------------------
+
+check('落盘包含 samples（否则重启后分段能力丢失）', () => {
+  assert.match(INDEX_SRC, /samples: Array\.isArray\(stats\.samples\)/, 'index.js 没把 samples 写进落盘对象')
+  assert.match(INDEX_SRC, /estimated: s && s\.estimated/, '落盘时没带 estimated')
+  assert.match(INDEX_SRC, /actual: s && s\.actual/, '落盘时没带 actual')
+})
+
+check('落盘指纹包含衰减（否则衰减那一次永远不写盘）', () => {
+  assert.match(INDEX_SRC, /\(decay \? `\$\{decay\.at\}\|\$\{decay\.from\}\|\$\{decay\.to\}`/, '指纹没带 lastDecay')
+})
+
+check('启动时把样本接回来，且排在 worstRatio 之后', () => {
+  const iRatio = INDEX_SRC.indexOf('adapter.restoreWorstRatio(')
+  const iSamples = INDEX_SRC.indexOf('adapter.restoreSamples(')
+  assert.ok(iRatio > 0, '没调 restoreWorstRatio')
+  assert.ok(iSamples > 0, '没调 restoreSamples')
+  assert.ok(iSamples > iRatio, '样本应该排在 worstRatio 之后恢复 —— 先接值再接证据')
+})
+
+check('restoreSamples 真的能用（副作用，不只看源码）', () => {
+  const adapter = createCodeArtsAdapter({
+    loadCredential: () => ({ ak: 'a', sk: 'b' }),
+    loadAccounts: () => [],
+    logger: { warn() {}, error() {}, info() {} },
+  })
+  const list = [
+    { at: 1, model: 'm', estimated: 100000, actual: 110000 },
+    { at: 2, model: 'm', estimated: 200000, actual: 190000 },
+    { bad: true },
+    null,
+    { estimated: -1, actual: 5 },
+  ]
+  const r = adapter.restoreSamples(list)
+  assert.equal(r.accepted, true)
+  assert.equal(r.count, 2, `应该只接回 2 条合法样本，实际 ${r.count}`)
+  const stats = adapter.inputBudgetStats()
+  assert.equal(stats.samples.length, 2)
+  assert.equal(stats.samples[0].estimated, 100000)
+})
+
+check('restoreSamples 拒绝空/非法输入时不破坏已有样本', () => {
+  const adapter = createCodeArtsAdapter({
+    loadCredential: () => ({ ak: 'a', sk: 'b' }),
+    loadAccounts: () => [],
+    logger: { warn() {}, error() {}, info() {} },
+  })
+  adapter.restoreSamples([{ at: 1, model: 'm', estimated: 100, actual: 110 }])
+  const before = adapter.inputBudgetStats().samples.length
+  for (const bad of [[], null, undefined, 'x']) {
+    const r = adapter.restoreSamples(bad)
+    assert.equal(r.accepted, false)
+  }
+  assert.equal(adapter.inputBudgetStats().samples.length, before, '非法输入不该清掉已有样本')
+})
+
+check('restoreSamples 只留最后 CAP 条（与内存窗口语义一致）', () => {
+  const adapter = createCodeArtsAdapter({
+    loadCredential: () => ({ ak: 'a', sk: 'b' }),
+    loadAccounts: () => [],
+    logger: { warn() {}, error() {}, info() {} },
+  })
+  const many = []
+  for (let i = 0; i < CAP + 20; i += 1) many.push({ at: i, model: 'm', estimated: 1000 + i, actual: 1100 + i })
+  const r = adapter.restoreSamples(many)
+  assert.equal(r.count, CAP)
+  const stats = adapter.inputBudgetStats()
+  assert.equal(stats.samples.length, CAP)
+  // 留的应该是最后 CAP 条
+  assert.equal(stats.samples[0].at, 20)
+})
+
+// ---- 汇报 -------------------------------------------------------------------
+let failed = 0
+for (const r of results) {
+  if (!r.ok) failed += 1
+  console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}`)
+  if (!r.ok) console.log('      ' + String(r.error).split('\n').slice(0, 5).join('\n      '))
+}
+console.log(`\n${results.length - failed}/${results.length} passed`)
+if (failed > 0) process.exit(1)

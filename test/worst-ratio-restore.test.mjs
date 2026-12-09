@@ -132,10 +132,23 @@ check('apply() 里真的调了恢复，且读的是落盘状态', () => {
     /adapter\.restoreWorstRatio\(restoredRatio\)/,
     'apply() 没有调用 restoreWorstRatio —— 落盘值等于没被用',
   )
+  // 2026-12-09：读法从「内联一行 readState()」改成先取 persisted 对象
+  // （因为样本也要从同一份里接回来，读两次没必要）。断言跟着认新形状，
+  // 但要守住的原意不变：**入参必须来自状态文件，不能是常量或内存值**。
   assert.match(
     INDEX_SRC,
-    /const restoredRatio = \(readState\(\) \|\| \{\}\)\.budgetObservation\?\.worstRatio/,
-    '恢复的入参不是从状态文件读的 worstRatio',
+    /const persisted = \(readState\(\) \|\| \{\}\)\.budgetObservation \|\| \{\}/,
+    '恢复的入参不是从状态文件读的 budgetObservation',
+  )
+  assert.match(
+    INDEX_SRC,
+    /const restoredRatio = persisted\.worstRatio/,
+    'restoredRatio 没有取自 persisted —— 可能改成了常量或别处的值',
+  )
+  assert.doesNotMatch(
+    INDEX_SRC,
+    /const restoredRatio = \d/,
+    'restoredRatio 变成了字面量常量',
   )
 })
 

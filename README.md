@@ -20,10 +20,12 @@ dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board
 | 多账号 | 账号池 + 按余额选号；积分耗尽的号自动标 0 并换下一个，同一轮重发，用户看不到失败 |
 | 用量账本 | 每次请求的入/出/缓存命中/思考 token、耗时、TTFT、排队时长，按天/号/模型汇总 |
 | 模型开关 | 抓网关全量目录，勾选决定哪些进下拉；带倍率与单价，存盘即生效、不用重启 |
-| 输入预算闸门 | 按「真实 token 预算 ÷ 估算放大系数」裁剪历史，估算系数随实测自动校准 |
+| 输入预算闸门 | 按「真实 token 预算 ÷ 估算放大系数」裁剪历史，估算系数随实测自动校准、并在样本不再支撑时**自动回落** |
 | 超窗自救 | 上游回输入超窗时，当场反推下界、裁小、重发一次，而不是整轮失败 |
 
 九个路由（`/plugins/dsh-codearts-board/` 下）：`status` `checkin` `probe` `accounts` `orphans` `usage` `models` `dns` `e2e`。
+
+其中 `/e2e` 是自检探针，会**真发一次上游请求并扣积分**，所以要求 `?k=<token>`。token 每次启动随机生成，只打在插件启动日志里（`[dsh-codearts-board] e2e 自检 token: ...`），不落盘、不进任何响应。
 
 ---
 
@@ -69,6 +71,8 @@ impliedFloor = 上限 ÷ 这一发的估算体积
 
 三条护栏：本轮只重发一次、重裁后仍塞不下就放弃、放弃时把失败原因钉进账本（前端据此标「已自救」而不是红色故障）。
 
+**系数会回落**（2026-12-09 加）。原来 `worstRatio` 只涨不跌，记的是历史最大值而不是「现在大概低估多少」。样本滚出 40 条环形缓冲之后两者就分叉了 —— 本机实测：`worstRatio` 1.2126，而缓冲里的最大值只有 1.1197，代价是**每次请求白裁 6.1% 的可用上下文**。现在的规矩是：缓冲满、且 `缓冲最大值 × 1.05` 明显低于当前值时回落，下限仍是 1.2。有超窗自救兜底之后，保守的边际收益已经被自救吃掉，它的代价还在全额支付 —— 所以这笔交易要反过来。
+
 ---
 
 ## 账本与观测
@@ -78,6 +82,7 @@ impliedFloor = 上限 ÷ 这一发的估算体积
 ```
 calls / trimmedCalls / lastTrim            闸门动过几次、最近裁了多少
 worstRatio / restoredRatio                 实测低估幅度，以及它有没有跨重启接回来
+decays / lastDecay                         系数回落过几次、从多少回落到多少、凭什么（2026-12-09 加）
 estimateScale.{floor,cap,current}          系数现在多保守
 overshootShrinkCalls / lastOvershootShrink 超窗自救救过几次、哪条通道、前后系数
 bandRelaxCalls / lastBandRelax             分段放宽真的生效过几次、多留几条

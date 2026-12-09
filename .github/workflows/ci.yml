@@ -59,10 +59,11 @@ jobs:
           done
 
       - name: 敏感串扫描（凭据 / 手机号 / 本机绝对路径）
+        # ⚠️ 不过滤注释行。凭据最常出现的位置恰恰是注释 —— 调试时随手贴一行、忘了删。
+        # 实测过：往源码末尾加一行注释形式的假凭据，带 `grep -v '//'` 的版本会漏掉。
         run: |
           if grep -rnE 'HST[A-Z0-9]{10,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|187[0-9]{8}|D:\\dsh-home|C:\\Users\\[0-9]' \
-            lib/ locale/ README.md CHANGELOG.md cordis.patch.yml package.json 2>/dev/null \
-            | grep -v ':[0-9]*: *//' ; then
+            lib/ locale/ scripts/ .github/ README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md cordis.patch.yml package.json 2>/dev/null ; then
             echo "::error::发现可疑串（见上）"
             exit 1
           fi

@@ -50,10 +50,16 @@ done
 echo "$PACK" | grep -E "total files|package size" | sed 's/^/  /'
 
 # ── 5. 敏感串 ──────────────────────────────────────────────────────
+#
+# ⚠️ **不要过滤注释行**（2026-12-09 踩到）。
+# 上一版这里写的是 `| grep -v ':[0-9]*: *//'`，本意是「注释里提到路径不算」。
+# 但凭据最常出现的位置**恰恰就是注释** —— 调试时随手贴一行、忘了删。
+# 实测：往 adapter.js 末尾加 `// 假的 HST 凭据：HSTAKEXAMPLE…`，
+# 带过滤器的版本 MISSED，不带过滤器的 CAUGHT。
+# 所以现在的判据是：命中就算，不看它是不是注释。宁可多报，人工看一眼。
 step "5. 敏感串扫描"
 HITS=$(grep -rnE 'HST[A-Z0-9]{10,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|187[0-9]{8}|D:\\dsh-home|C:\\Users\\[0-9]' \
-  lib/ locale/ README.md CHANGELOG.md cordis.patch.yml package.json 2>/dev/null \
-  | grep -v ':[0-9]*: *//' || true)
+  lib/ locale/ scripts/ .github/ README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md cordis.patch.yml package.json 2>/dev/null || true)
 if [ -z "$HITS" ]; then ok "无凭据/手机号/本机绝对路径"; else echo "$HITS" | head -5; bad "发现可疑串"; fi
 
 # ── 6. 与工作副本比对（可选）────────────────────────────────────────

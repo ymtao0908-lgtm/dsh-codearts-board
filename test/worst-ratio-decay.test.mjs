@@ -104,10 +104,95 @@ check('真实场景：线上那组数应该触发衰减', () => {
     const ratio = i === 0 ? 1.1197 : 0.98 + (i / CAP) * 0.1
     samples.push({ at: Date.now(), model: 'deepseek-v4.1-flash-1017', estimated: 200000, actual: Math.round(200000 * ratio) })
   }
-  const r = T.decayWorstRatio(1.212642446467645, samples, CAP)
+  const r = T.decayWorstRatio(1.212642446467645, samples, CAP, 0)
   assert.equal(r.decayed, true, '线上那组数应该被判为「已无样本支撑」')
   assert.ok(r.next < 1.212642446467645, '衰减后必须比原值小')
   assert.ok(r.next >= 1.2, '不能低于下限 1.2')
+})
+
+// ---- 上游证明过的下界是衰减的硬地板（2026-12-09 线上撞出来的洞）----------
+//
+// 线上的链条：state 里 worstRatio = 1.4444（超窗反推的下界，不是测量值），
+// 衰减 2 次把它削到 1.2288，系数从 1.5 掉到 1.2903。下一发同尺寸请求会再撞
+// 一次超窗 → 自救重发 → 又抬回 1.4444 → 40 条样本后又衰减……
+// 形成以样本窗口为周期的振荡，每次振荡白付一次超窗重发。
+
+check('上游证明过的下界不许被衰减削掉', () => {
+  const samples = fullSamples(1.10) // 缓冲最大值只支持 1.155
+  const r = T.decayWorstRatio(1.4444, samples, CAP, 1.4444)
+  assert.equal(r.decayed, false, 'provenFloor=1.4444 时不该衰减 —— 那是上游亲口否证过的事实')
+  assert.equal(r.next, 1.4444)
+})
+
+check('衰减可以低于当前值，但不低于 provenFloor', () => {
+  const samples = fullSamples(1.10) // 缓冲只支持 1.155
+  const r = T.decayWorstRatio(1.40, samples, CAP, 1.30) // 证明过的下界是 1.30
+  assert.equal(r.decayed, true, '1.40 明显高于证明过的 1.30，可以衰减')
+  assert.ok(Math.abs(r.next - 1.30) < 1e-9, `应该停在 provenFloor 1.30，实际 ${r.next}`)
+  assert.equal(r.heldByProof, true, '应该标明「是被证明的下界挡住的」，而不是被缓冲最大值挡住的')
+})
+
+check('provenFloor 低于缓冲支撑时，以缓冲为准', () => {
+  const samples = fullSamples(1.30) // 缓冲支持 1.365
+  const r = T.decayWorstRatio(1.50, samples, CAP, 1.20)
+  assert.equal(r.decayed, true)
+  assert.ok(Math.abs(r.next - 1.365) < 1e-9, `应该落在缓冲支撑的 1.365，实际 ${r.next}`)
+  assert.equal(r.heldByProof, false)
+})
+
+check('provenFloor 传非法值时不崩、当作没有', () => {
+  const samples = fullSamples(1.10)
+  for (const bad of [null, undefined, -1, 0, NaN, 'x']) {
+    const r = T.decayWorstRatio(1.40, samples, CAP, bad)
+    assert.equal(r.decayed, true, `provenFloor=${String(bad)} 时应该正常衰减`)
+  }
+})
+
+check('provenFloor 会落盘、会接回来', () => {
+  const { INDEX_SRC: SRC } = { INDEX_SRC: readFileSync(join(dirname(SELF_PATH), '..', 'lib', 'index.js'), 'utf8') }
+  assert.match(SRC, /provenFloor: stats\.provenFloor \|\| 0/, 'provenFloor 没写进落盘对象')
+  assert.match(SRC, /adapter\.restoreProvenFloor\(persisted\.provenFloor\)/, '启动时没接回 provenFloor')
+  // 恢复顺序：provenFloor 必须早于 samples（它是样本衰减的地板）
+  const iFloor = SRC.indexOf('adapter.restoreProvenFloor(')
+  const iSamples = SRC.indexOf('adapter.restoreSamples(')
+  assert.ok(iFloor > 0 && iSamples > 0)
+  assert.ok(iFloor < iSamples, 'provenFloor 应该比 samples 更早恢复')
+})
+
+check('restoreProvenFloor 真的能设值（副作用）', () => {
+  const adapter = createCodeArtsAdapter({
+    loadCredential: () => ({ ak: 'a', sk: 'b' }),
+    loadAccounts: () => [],
+    logger: { warn() {}, error() {}, info() {} },
+  })
+  const r = adapter.restoreProvenFloor(1.4444)
+  assert.equal(r.accepted, true)
+  assert.equal(adapter.inputBudgetStats().provenFloor, 1.4444)
+  // 同时抬 worstRatio
+  assert.equal(adapter.inputBudgetStats().worstRatio, 1.4444)
+})
+
+check('restoreProvenFloor 拒绝非法值与更小值', () => {
+  // ⚠️ inputBudgetStats 是**模块级**的，不在 adapter 实例里 ——
+  // 上一条测试已经把 provenFloor 设成 1.4444 了。所以这里必须从当前值出发，
+  // 不能用「先设 1.30」这种假设（那样设不进去，因为 1.30 < 1.4444）。
+  const adapter = createCodeArtsAdapter({
+    loadCredential: () => ({ ak: 'a', sk: 'b' }),
+    loadAccounts: () => [],
+    logger: { warn() {}, error() {}, info() {} },
+  })
+  const before = adapter.inputBudgetStats().provenFloor
+  assert.ok(before > 0, '前一条测试应该已经设过一个值')
+  for (const bad of [null, undefined, -1, 0, before, before * 0.9, 99]) {
+    const r = adapter.restoreProvenFloor(bad)
+    assert.equal(r.accepted, false, `provenFloor=${String(bad)} 不该被接受`)
+  }
+  assert.equal(adapter.inputBudgetStats().provenFloor, before, '非法输入不该改变已有值')
+  // 更大的值仍然能设进去
+  const bigger = Math.min(T.INPUT_ESTIMATE_CAP, before + 0.01)
+  const ok = adapter.restoreProvenFloor(bigger)
+  assert.equal(ok.accepted, true)
+  assert.equal(adapter.inputBudgetStats().provenFloor, bigger)
 })
 
 // ---- 落盘 / 恢复 ------------------------------------------------------------

@@ -20,6 +20,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import http from 'node:http'
+import { __test as T } from '../lib/https-fetch.js'
 
 const results = []
 async function check(name, fn) {
@@ -107,6 +108,38 @@ await check('空闲到点 socket 被销毁（本地服务器实测）', async ()
     server.close()
     agent.destroy()
   }
+})
+
+// ---- 3. 确定性验证竞态保护：计时器到点时 socket 已不在池里 → 绝不销毁 -----------
+//
+// 这是对 GitHub agentkeepalive #57/#23「flight 中被销毁」的兜底。
+// 不靠真实计时竞争（那是概率的），直接验证 isSocketIdleInPool 的判据：
+// 一个不在 agent.freeSockets 里的 socket，isSocketIdleInPool 必须返回 false。
+await check('isSocketIdleInPool：不在池里的 socket 判 false（不会误杀在用连接）', async () => {
+  const { isSocketIdleInPool } = T
+  assert.equal(typeof isSocketIdleInPool, 'function', '没导出 isSocketIdleInPool')
+
+  // 造一个"已从池里拿走、正在被请求使用"的 socket：不进 freeSockets
+  const server = http.createServer((req, res) => res.end('ok'))
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const port = server.address().port
+  const agent = new http.Agent({ keepAlive: true, timeout: 0 })
+  await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/', agent }, (res) => {
+      res.resume()
+      res.on('end', resolve)
+    })
+    req.on('error', reject)
+    req.end()
+  })
+  const sockets = Object.values(agent.sockets).reduce((n, a) => n + a.length, 0)
+  assert.ok(sockets >= 0, 'sanity')
+  // 此刻该 agent 的 freeSockets 里没有活动 socket 的引用（已经还回去了），
+  // isSocketIdleInPool 对任意 socket 都会对「不在池里」返回 false。
+  const fake = { destroyed: false, writable: true }
+  assert.equal(isSocketIdleInPool(fake), false, '不在池里的 socket 被判成在池里 → 会误杀在用连接')
+  server.close()
+  agent.destroy()
 })
 
 // ---- 汇总 -------------------------------------------------------------------

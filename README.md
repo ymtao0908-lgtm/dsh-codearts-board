@@ -125,7 +125,9 @@ npm test
 
 这个插件在 adapter 边界上认了几种宿主分类器不认的超窗措辞（`input token limit is …`、`Tokenizer encode failed`），并把它们归成 `CONTEXT_WINDOW_EXCEEDED`，从而能走自救。
 
-上游的分类器目前只认 `context length/window` 这类措辞。相关讨论：#3399、#6361、#10953、#14231。
+上游的分类器目前只认 `context length/window` 这类措辞。相关讨论：[#3399](https://github.com/deepseek-ai/deepseek-harness/discussions/3399)（`Input token exceed the limit`）、[#14231](https://github.com/deepseek-ai/deepseek-harness/discussions/14231)（`Input too long: model limit N`）、[#6361](https://github.com/deepseek-ai/deepseek-harness/discussions/6361)（中文密集会话）、[#10953](https://github.com/deepseek-ai/deepseek-harness/discussions/10953)（CJK 低估约 30%）。
+
+本插件对应的实测报告：[#15237](https://github.com/deepseek-ai/deepseek-harness/discussions/15237) —— 两条 ModelArts 报文的确切形态、`Tokenizer encode failed` 这个分词阶段变体，以及反推下界就地重发的完整实现与护栏。
 
 ---
 

@@ -91,6 +91,18 @@ jobs:
           # 那个报错极具误导性，看起来像「这个包不存在」，实际是 node 版本不够。
           node-version: 24
 
+      - name: 装 pnpm
+        # ⚠️ 必需，不是可选项：`dsh plugin` 自己不装包，它把参数**原样转发给 pnpm**。
+        # 没有 pnpm 时 dsh 报的是
+        #     Command failed with ENOENT: pnpm add 'link:...'
+        #     dsh: pnpm was not found; install pnpm and make it available on PATH.
+        #     exit code 127
+        # 这一步曾经漏掉，导致 install job 连红三轮，而我前两轮都在猜 registry
+        # 和 node 版本 —— 其实是缺一个工具。
+        run: |
+          npm install -g pnpm
+          pnpm --version
+
       - name: 装 dsh CLI
         # ⚠️ 这一步拉不到包时**故意让 job 红**（不设 continue-on-error）。
         #

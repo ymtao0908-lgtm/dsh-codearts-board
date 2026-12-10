@@ -238,7 +238,9 @@ for (const l of lines) if (/合计|今天|今日|已签|可领|对不上账|这�
 
 // 「上次签到」一行（2026-11-28 加）：有当天记录就必须画出来，且带上出错那个号的原因。
 {
-  const hit = lines.find((x) => x.includes('上次签到'));
+  // 钉住「上次签到」后面必须跟内容（时间或分隔符），而不是只要出现过这三个字。
+  // 原来换成 '上次签到了 ' 也过 —— 前缀被改坏时测试不会红。
+  const hit = lines.find((x) => /^上次签到\s+\S/.test(x.trim()));
   console.log('--- 上次签到行 ---');
   console.log('  ' + (hit || '(没画出来)'));
   if (!hit) {
@@ -379,8 +381,11 @@ if (!process.env.LIVE_STATUS) {
       console.log('FAIL: 链接应指向描述里那条活动详情');
       process.exit(1);
     }
-    if (!nodeText(link).includes('去活动页')) {
-      console.log('FAIL: 链接文案应是「去活动页 →」');
+    // 断言要跟失败信息说的**一样严**。原来只查 includes('去活动页')，
+    // 而失败信息写着「应是『去活动页 →』」—— 去掉箭头前的空格测试照样过。
+    // 这种「说得比做的严」的断言比没有断言更糟：看日志的人会以为守住了。
+    if (!nodeText(link).includes('去活动页 →')) {
+      console.log('FAIL: 链接文案应是「去活动页 →」，实际：' + nodeText(link));
       process.exit(1);
     }
     console.log('  descUrl → 画出可点的「去活动页」  OK');

@@ -2,7 +2,7 @@
 
 按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的写法，版本号跟语义化版本。
 
-## [Unreleased]
+## [0.3.1] - 2026-12-10
 
 ### 修复
 
@@ -11,7 +11,30 @@
   floor 再降一点 → 又衰减」无限追下去。线上实测：`decays` 从 3 涨到 4，`worstRatio`
   只掉了万分之四，但每次都会改写 `lastDecay` → 落盘指纹变化 → **每轮请求都重写一次
   状态文件**。现在降幅不到 0.5% 就当没降（真实样本换代会让 floor 移动 1% 以上）。
+- **两处「说得比做的严」的假守卫**。`test/render-card.test.mjs` 的失败信息写着
+  「文案应是『去活动页 →』」，断言却只查 `includes('去活动页')` —— 去掉箭头前的
+  空格照样过；「上次签到」行同理，前缀被改成「上次签到了」也不红。
+  失败信息比断言严，比没有断言更糟：看日志的人会以为守住了。
+- **`test/render-card.test.mjs` 的 CRLF 换成 LF**（项目规矩是纯 LF）。
 
+### 变更
+
+- **签名算法去重**：`lib/index.js` 里那份 37 行 `signRequest` 是 `lib/adapter.js` 的
+  逐字副本（diff 为空）。两份实现的危险不在「多写一遍」，而在「改一处忘另一处」——
+  签名一旦不一致，路由与适配器发出的请求会有一个被网关拒，而报错只显示「签名错误」。
+  改为从 adapter 导入。
+- `test/ide-login.test.mjs`（新）：IDE 登录态的纯函数 —— 过期时间解析、AK 掩码边界。
+  这个模块 358 行，之前一条测试都没有，而它是凭据来源之一，出错时是安静失败。
+- `test/sign-request.test.mjs`（新）：守「签名只有一份实现」这个事实，以及
+  query 排序、对 body/SK 敏感。
+
+### 工程
+
+- `scripts/preflight.sh` 增至九项检查，新增：README 数字与代码一致、workflow YAML 语法坑。
+- CI 新增 `install` job：真装一遍 dsh，确认 `dump-config` 里出现 bundle 层。
+  要求 runner 上 node ≥ 24（`@deepseek-ai/dsh` 的 `engines.node`）与 pnpm
+  （`dsh plugin` 把参数原样转发给 pnpm）。
+- CI 的敏感串扫描不再过滤注释行 —— 凭据最常出现的位置恰恰是注释。
 ## [0.3.0] - 2026-12-09
 
 ### 安全

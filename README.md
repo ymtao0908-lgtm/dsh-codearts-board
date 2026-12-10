@@ -1,10 +1,18 @@
 # dsh-codearts-board
 
+[![test](https://github.com/ymtao0908-lgtm/dsh-codearts-board/actions/workflows/ci.yml/badge.svg)](https://github.com/ymtao0908-lgtm/dsh-codearts-board/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/ymtao0908-lgtm/dsh-codearts-board?label=release)](https://github.com/ymtao0908-lgtm/dsh-codearts-board/releases)
+[![license](https://img.shields.io/github/license/ymtao0908-lgtm/dsh-codearts-board)](https://github.com/ymtao0908-lgtm/dsh-codearts-board/blob/main/LICENSE)
+
 华为云 CodeArts（码道）看板：**积分余额 / 每日签到 / 多账号选号 / 用量账本 / 输入预算闸门**，外加把 CodeArts 注册成 DSH 的一个 LLM provider。
 
 只读签名直连 `snap-access` 网关（SDK-HMAC-SHA256），不复制任何 CodeArts 业务逻辑。凭据只从环境变量或 `$DSH_HOME` 下的凭据文件读，不进日志、不进响应、不进任何落盘产物；界面里永远只出现 AK 前 4 位加星号。
 
-```
+```bash
+# 跟最新发布（推荐：可复现，不会跟着 main 漂）
+dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.1
+
+# 跟 main（要最新改动时用；可能包含未发版的内容）
 dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board
 ```
 

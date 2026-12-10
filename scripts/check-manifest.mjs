@@ -38,4 +38,27 @@ if (existsSync('CHANGELOG.md')) {
   }
 }
 
+// tag 与 version 必须一致（2026-12-10 加）
+//
+// `git tag v0.3.2` 打在 version 还是 0.3.1 的提交上很容易犯，
+// 后果是「按 tag 装到的东西版本号不对」—— 用户会以为装错了包。
+// 没有 tag 时跳过（开发期本来就该没 tag）。
+try {
+  const { execSync } = await import('node:child_process')
+  const tags = execSync('git tag --points-at HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean)
+  for (const t of tags) {
+    const m = t.match(/^v?(\d+\.\d+\.\d+)$/)
+    if (!m) continue
+    if (m[1] !== p.version) {
+      fail(`HEAD 上的 tag ${t} 与 package.json 的 ${p.version} 不一致`)
+    }
+  }
+  if (tags.length > 0) ok('tag 与 version 一致: ' + tags.join(', '))
+} catch {
+  // 不是 git 仓库（比如 npm 解包后的目录）就跳过
+}
+
 ok(p.name + '@' + p.version + ' 清单自洽')

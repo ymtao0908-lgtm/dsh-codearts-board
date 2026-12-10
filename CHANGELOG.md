@@ -16,6 +16,9 @@
   空格照样过；「上次签到」行同理，前缀被改成「上次签到了」也不红。
   失败信息比断言严，比没有断言更糟：看日志的人会以为守住了。
 - **`test/render-card.test.mjs` 的 CRLF 换成 LF**（项目规矩是纯 LF）。
+- **汇总条与账本那两段从「只打印」升成断言**。原来 `console.log` 把行打出来就
+  `console.log('OK')` —— 合计算错、余额算错、账本五个数任一算错，测试都不会红。
+  打印出来给人看是「看一眼」，不是「守住了」。现在用 fixture 里已知的数钉住。
 
 ### 变更
 
@@ -30,7 +33,14 @@
 
 ### 工程
 
-- `scripts/preflight.sh` 增至九项检查，新增：README 数字与代码一致、workflow YAML 语法坑。
+- **`scripts/check-guards.mjs`（新）：守卫有效性检查**。把被测字符串改成相近但错误的
+  写法，跑对应测试；rc=0 就是假守卫。现在守 8 条（渲染层 5 + `/e2e` token 门 1 +
+  衰减阈值 1 + provenFloor 硬地板 1），已接进 preflight 第 8 步与 CI。
+  这个脚本的存在本身就是本轮最大的教训：**写了断言不等于守住了**。
+- `scripts/preflight.sh` 增至八步，新增：守卫有效性。
+- `scripts/check-readme-numbers.mjs` 补数 `console.log('FAIL:` 这种风格的守卫
+  （`render-card` 用那套），并分开报 —— 两种风格严格程度不同，合并会让人以为等价。
+- `scripts/check-manifest.mjs` 新增 tag 与 version 一致性检查。
 - CI 新增 `install` job：真装一遍 dsh，确认 `dump-config` 里出现 bundle 层。
   要求 runner 上 node ≥ 24（`@deepseek-ai/dsh` 的 `engines.node`）与 pnpm
   （`dsh plugin` 把参数原样转发给 pnpm）。

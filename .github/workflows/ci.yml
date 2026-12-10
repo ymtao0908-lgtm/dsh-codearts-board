@@ -37,6 +37,14 @@ jobs:
           node scripts/check-readme-numbers.mjs
           node scripts/check-workflow-yaml.mjs
 
+      - name: 守卫有效性（把守的东西改坏，看测试是否真红）
+        # 「写了断言」不等于「守住了」。本轮实测逮到两处假守卫：
+        #   · 失败信息写「应是『去活动页 →』」，断言只查 includes('去活动页')
+        #   · /命中率\s*75%/ 会匹配「缓存命中率 75%」
+        # 两处都是说得比做的严 —— 比没有守卫更糟，因为看日志的人会以为守住了。
+        # 这一步会把被测字符串改成相近但错误的写法，跑测试；rc=0 就是漏了。
+        run: node scripts/check-guards.mjs
+
       - name: 全量测试
         # 这里**不设** CODEARTS_TEST_FORCE_NO_NET —— 那会主动跳过网络断言，
         # 等于把「网络代码有没有坏」这件事从 CI 里摘掉。

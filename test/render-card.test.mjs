@@ -236,6 +236,27 @@ const lines = all.split(' | ').filter((x) => x.trim());
 console.log('--- 汇总条 / 今天 / 签到 相关行（' + (process.env.NO_AMOUNT ? '旧服务端：账号行不带 amount' : '新服务端') + '）---');
 for (const l of lines) if (/合计|今天|今日|已签|可领|对不上账|这三项|积分余额/.test(l)) console.log('  ' + l);
 
+// 汇总条不能只打印 —— 打印出来给人看是「看一眼」，不是「守住了」。
+// 下面这几条断言钉住 fixture 里已知的数；改 fixture 时它们会红，
+// 那是**对的**：提醒「数字变了，确认是故意的」。
+//
+// LIVE_STATUS 模式喂的是真实 payload，数字不可预知 —— 那一段跳过。
+if (!process.env.LIVE_STATUS) {
+  const joined = lines.join(' | ');
+  for (const [what, pat] of [
+    ['汇总条的余额合计', /合计\s*[\d.]+\s*\/\s*\d+/],
+    ['今天已用的积分数', /今天已用\s*\d+(\.\d+)?/],
+    ['签到进度的 N/N 形式', /今日[已签]*\s*\d+\/\d+\s*个号|已签\s*\d+\/\d+/],
+    ['「积分余额」「今天已用」「今日签到」三个表头', /积分余额[\s\S]*今天已用[\s\S]*今日签到/],
+  ]) {
+    if (!pat.test(joined)) {
+      console.log('FAIL: 汇总条缺「' + what + '」（正则 ' + pat.source + '）');
+      process.exit(1);
+    }
+  }
+  console.log('  汇总条四项结构 → 都在  OK');
+}
+
 // 「上次签到」一行（2026-11-28 加）：有当天记录就必须画出来，且带上出错那个号的原因。
 {
   // 钉住「上次签到」后面必须跟内容（时间或分隔符），而不是只要出现过这三个字。
@@ -401,5 +422,26 @@ if (!head) { console.log('FAIL: ledger head not found'); process.exit(1); }
 head.props.onClick({ preventDefault() {} });
 tree = await settle('ledger-open');
 console.log('--- 账本展开后 ---');
-for (const l of textOf(tree).split(' | ').filter((x) => x.trim())) if (/账本|积分：|今天 \d+ 次/.test(l)) console.log('  ' + l);
+const ledgerLines = textOf(tree).split(' | ').filter((x) => x.trim());
+for (const l of ledgerLines) if (/账本|积分：|今天 \d+ 次/.test(l)) console.log('  ' + l);
+
+// 账本不能只打印 —— 展开后必须真的把 fixture 里的五个数画出来。
+// 这一段是全卡片最容易改坏的地方（多来源求和），只打印等于没守。
+if (!process.env.LIVE_STATUS) {
+  const j = ledgerLines.join(' | ');
+  for (const [what, pat] of [
+    ['今天请求次数（60 次）', /今天\s*60\s*次/],
+    ['未命中输入（900.0k）', /未命中输入\s*900\.0k/],
+    ['缓存命中（3.00M）', /缓存命中\s*3\.00M/],
+    ['输出（60.0k）', /输出\s*60\.0k/],
+    // 不用裸 /命中率 75%/：那会匹配「缓存命中率 75%」，标签被改也照样过。
+    ['命中率（75%，且不带「缓存」前缀）', /(?<!缓存)命中率\s*75%/],
+  ]) {
+    if (!pat.test(j)) {
+      console.log('FAIL: 账本展开后缺「' + what + '」（正则 ' + pat.source + '）');
+      process.exit(1);
+    }
+  }
+  console.log('  账本五个数 → 都在  OK');
+}
 console.log('OK');

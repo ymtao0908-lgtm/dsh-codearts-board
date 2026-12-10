@@ -18,7 +18,7 @@ dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board
 
 装完重启那个 profile 即可，卡片出现在插件面板里。
 
-发布前自检（七项：语法 / 全量测试 / 清单自洽 / 打包内容 / 敏感串 / 副本一致性 / 网络）：
+发布前自检（八项：语法 / 全量测试 / 清单自洽 / 打包内容 / 敏感串 / 副本一致性 / 网络 / 守卫有效性）：
 
 ```bash
 bash scripts/preflight.sh
@@ -125,7 +125,7 @@ lastTurn                                   上轮思考字数、等正文多久�
 npm test
 ```
 
-28 个文件、198 个用例（`check()` 152 + `test()` 46），633 条断言语句。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
+28 个文件、198 个用例（`check()` 152 + `test()` 46），633 条 assert+eq 断言，另有 16 条「FAIL + process.exit」式守卫（`render-card` 那套风格）。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
 
 - `overshoot-shrink.test.mjs` —— 自救算式、分段语义、接线结构、账本字段
 - `overshoot-e2e.test.mjs` —— 注入假传输层跑完整 `stream()`：81001 → 裁小 → 重发 → 拿到正文；连撞两次只重试一次；已吐正文不重发

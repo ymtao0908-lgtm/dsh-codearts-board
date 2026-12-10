@@ -82,6 +82,20 @@ else
   if [ "${1:-}" = "--strict" ]; then bad "httpbin.org 不可达（--strict）"; else ok "httpbin.org 不可达（非严格模式，跳过）"; fi
 fi
 
+# ── 8. 守卫有效性 ──────────────────────────────────────────────────
+# 把测试声称守着的字符串改坏，看测试是否真的变红。
+# 「写了断言」不等于「守住了」—— 本轮实测逮到两处假守卫：
+#   · 失败信息写「应是『去活动页 →』」，断言只查 includes('去活动页')
+#   · /命中率\s*75%/ 会匹配「缓存命中率 75%」
+# 两处都是说得比做的严，比没有守卫更糟：看日志的人会以为守住了。
+step "8. 守卫有效性"
+if node scripts/check-guards.mjs > /tmp/guards.log 2>&1; then
+  ok "$(grep -o '守卫有效性：.*' /tmp/guards.log)"
+else
+  sed -n '/✗/p' /tmp/guards.log | head -5
+  bad "有假守卫（见上）"
+fi
+
 printf '\n'
 if [ "$FAIL" = "0" ]; then
   printf '\033[32m全部通过，可以发。\033[0m\n'

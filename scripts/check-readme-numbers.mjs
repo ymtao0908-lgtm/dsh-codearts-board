@@ -10,12 +10,16 @@ let c = 0
 let t = 0
 let a = 0
 let e = 0
+let g = 0
 for (const f of files) {
   const s = readFileSync('test/' + f, 'utf8')
   c += (s.match(/^\s*(?:await )?check\(/gm) || []).length
   t += (s.match(/^\s*test\(/gm) || []).length
   a += (s.match(/^\s*assert\./gm) || []).length
   e += (s.match(/^\s*eq\(/gm) || []).length
+  // 「FAIL: … + process.exit(1)」是另一套风格（render-card 用）。
+  // 只数 assert./eq( 的话，给它加断言时这里的数字纹丝不动。
+  g += (s.match(/console\.log\('FAIL:/g) || []).length
 }
 
 const rd = readFileSync('README.md', 'utf8')
@@ -39,6 +43,6 @@ for (const [name, claimed, actual] of checks) {
   }
 }
 if (bad === 0) {
-  console.log(`  OK   README 数字与代码一致（${files.length} 文件 / ${c + t} 用例 / ${a + e} 断言）`)
+  console.log(`  OK   README 数字与代码一致（${files.length} 文件 / ${c + t} 用例 / ${a + e} 条 assert+eq、${g} 条 FAIL 守卫）`)
 }
 process.exit(bad > 0 ? 1 : 0)

@@ -68,9 +68,38 @@ check('缓冲最大值仍撑着当前值 → 不动（不能凭噪声往下调�
 check('缓冲最大值只差一点点 → 也不动（×1.05 缓冲会盖住它）', () => {
   // bufferMax=1.25 → floor=1.3125 > 1.30，不该衰减
   const samples = fullSamples(1.25)
-  const r = T.decayWorstRatio(1.30, samples, CAP)
+  const r = T.decayWorstRatio(1.30, samples, CAP, 0)
   assert.equal(r.decayed, false)
   assert.equal(r.reason, 'still-supported')
+})
+
+check('降幅不到 0.5% → 不衰减（否则会无限追着缓冲最大值走）', () => {
+  // 2026-12-10 线上撞到：worstRatio 1.2266，缓冲算出 floor 1.2264，
+  // 只差万分之四，却每次请求都判成「衰减」—— decays 涨、lastDecay 改写、
+  // 落盘指纹变化，于是**每轮请求都重写一次状态文件**。
+  const samples = fullSamples(1.2264 / 1.05) // 让 floor 正好落在 1.2264 附近
+  const r = T.decayWorstRatio(1.2266, samples, CAP, 0)
+  assert.equal(r.decayed, false, `降幅只有万分之几不该算衰减，实际 ${JSON.stringify(r)}`)
+  assert.equal(r.reason, 'still-supported')
+})
+
+check('降幅超过 0.5% → 正常衰减（阈值不能把真实变化也挡掉）', () => {
+  // 1.30 → floor 1.26（bufferMax 1.20 × 1.05），降幅 3%
+  const samples = fullSamples(1.20)
+  const r = T.decayWorstRatio(1.30, samples, CAP, 0)
+  assert.equal(r.decayed, true)
+  assert.ok(Math.abs(r.next - 1.26) < 1e-9, `应约 1.26，实际 ${r.next}`)
+})
+
+check('阈值边界：恰好 0.5% 不衰减，略超 0.5% 衰减', () => {
+  // floor 由 bufferMax×1.05 决定，直接构造两个只差一点点的场景
+  const justUnder = fullSamples(1.30 * 0.9955 / 1.05) // floor ≈ current×0.9955
+  const r1 = T.decayWorstRatio(1.30, justUnder, CAP, 0)
+  assert.equal(r1.decayed, false, '降幅 0.45% 不该衰减')
+
+  const justOver = fullSamples(1.30 * 0.994 / 1.05) // floor ≈ current×0.994
+  const r2 = T.decayWorstRatio(1.30, justOver, CAP, 0)
+  assert.equal(r2.decayed, true, '降幅 0.6% 应该衰减')
 })
 
 check('衰减有下限：不会掉到 INPUT_ESTIMATE_FLOOR 以下', () => {

@@ -117,13 +117,15 @@ lastTurn                                   上轮思考字数、等正文多久�
 npm test
 ```
 
-26 个文件、185 个用例（`check()` 139 + `test()` 46），611 条断言语句。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
+28 个文件、198 个用例（`check()` 152 + `test()` 46），633 条断言语句。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
 
 - `overshoot-shrink.test.mjs` —— 自救算式、分段语义、接线结构、账本字段
 - `overshoot-e2e.test.mjs` —— 注入假传输层跑完整 `stream()`：81001 → 裁小 → 重发 → 拿到正文；连撞两次只重试一次；已吐正文不重发
 - `estimate-scale.test.mjs` / `worst-ratio-restore.test.mjs` —— 系数校准与落盘恢复
 - `worst-ratio-decay.test.mjs` —— 系数回落：三条规矩、证明值不被削、落盘与恢复顺序
 - `e2e-token-gate.test.mjs` —— `/e2e` 的 token 门：判定顺序、token 不进响应、不落盘
+- `ide-login.test.mjs` —— IDE 登录态的纯函数：过期时间解析、AK 掩码边界
+- `sign-request.test.mjs` —— 签名只有一份实现、query 排序、对 body/SK 敏感
 
 两条测试真发网络请求，这是设计如此、不是遗漏：`dns-fallback.test.mjs` 要验「系统解析器坏了能不能绕开」（真问 223.5.5.5 与 httpbin.org），`fetch-decompress.test.mjs` 要验 gzip/br 解压（真打 httpbin.org，拿不到压缩体就标记跳过）。它们在断网或刚开机 DNS 未就绪时会红，判据写在文件头的「网络前提探测」那段里。
 

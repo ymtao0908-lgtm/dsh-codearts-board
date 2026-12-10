@@ -35,6 +35,7 @@ jobs:
         run: |
           node scripts/check-manifest.mjs
           node scripts/check-readme-numbers.mjs
+          node scripts/check-workflow-yaml.mjs
 
       - name: 全量测试
         # 这里**不设** CODEARTS_TEST_FORCE_NO_NET —— 那会主动跳过网络断言，
@@ -90,7 +91,7 @@ jobs:
           npm install -g @deepseek-ai/dsh
           dsh --version
 
-      - name: 用 link: 装本仓库，确认 bundle 层生效
+      - name: '用 link: 装本仓库，确认 bundle 层生效'
         # 用 link: 而不是 github: —— CI 里已经有一份 checkout，
         # 再让 dsh 去 GitHub 拉一遍同一个 commit 只是多花时间。
         # 要验的是「manifest 与 patch 能不能让 dsh 认出这个 bundle」，

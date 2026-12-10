@@ -38,6 +38,7 @@ fi
 step "3. 清单自洽"
 if node scripts/check-manifest.mjs; then :; else bad "清单不自洽"; fi
 if node scripts/check-readme-numbers.mjs; then :; else bad "README 数字与代码不符"; fi
+if node scripts/check-workflow-yaml.mjs; then :; else bad "workflow YAML 有语法坑"; fi
 
 # ── 4. 打包内容 ────────────────────────────────────────────────────
 step "4. 打包内容"

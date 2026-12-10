@@ -84,7 +84,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # ⚠️ 必须是 24+，不能跟上面测试矩阵的 20/22 共用。
+          # 2026-12-10 查到：@deepseek-ai/dsh 的 latest（0.2.2-rc.5）声明
+          # engines.node >= 24.9.0。在 node 22 下 npm 会把它的**所有版本**
+          # 判为不兼容，直接报 ETARGET「No matching version found」——
+          # 那个报错极具误导性，看起来像「这个包不存在」，实际是 node 版本不够。
+          node-version: 24
 
       - name: 装 dsh CLI
         # ⚠️ 这一步拉不到包时**故意让 job 红**（不设 continue-on-error）。

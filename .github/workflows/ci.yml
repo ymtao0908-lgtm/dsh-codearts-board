@@ -31,8 +31,10 @@ jobs:
             node --check "$f" || exit 1
           done
 
-      - name: 清单自洽
-        run: node scripts/check-manifest.mjs
+      - name: 清单自洽 + README 数字
+        run: |
+          node scripts/check-manifest.mjs
+          node scripts/check-readme-numbers.mjs
 
       - name: 全量测试
         # 这里**不设** CODEARTS_TEST_FORCE_NO_NET —— 那会主动跳过网络断言，
@@ -68,3 +70,57 @@ jobs:
             exit 1
           fi
           echo "无凭据 / 手机号 / 本机绝对路径"
+
+  # 代码全绿不等于「装上去能用」。这一 job 只做一件事：
+  # 按用户真实的安装路径装一遍，确认 dsh 把 bundle 层合进了配置。
+  #
+  # 为什么单独成 job：它要装 @deepseek-ai/dsh（约 6 MB），跟测试矩阵并行跑，
+  # 不拖慢 Node 20/22 那两个。
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 装 dsh CLI
+        run: |
+          npm install -g @deepseek-ai/dsh
+          dsh --version
+
+      - name: 用 link: 装本仓库，确认 bundle 层生效
+        # 用 link: 而不是 github: —— CI 里已经有一份 checkout，
+        # 再让 dsh 去 GitHub 拉一遍同一个 commit 只是多花时间。
+        # 要验的是「manifest 与 patch 能不能让 dsh 认出这个 bundle」，
+        # 跟来源是本地路径还是 git 无关。
+        run: |
+          dsh plugin --profile citest add "link:$GITHUB_WORKSPACE"
+          dsh --profile citest --dump-config > /tmp/dump.yml
+          echo "--- 配置里的 bundle 层 ---"
+          grep -A2 "== dsh-codearts-board" /tmp/dump.yml || {
+            echo "::error::dump-config 里没有 dsh-codearts-board 这一层 —— 装了不生效"
+            exit 1
+          }
+          grep -q "name: dsh-codearts-board" /tmp/dump.yml || {
+            echo "::error::层里没有 name: dsh-codearts-board"
+            exit 1
+          }
+
+      - name: 确认装上去的包内容干净
+        # link: 装的是工作目录本身，所以这里查的不是「npm 打了什么包」，
+        # 而是「dsh 会不会把 .data/ 之类的东西也带进 profile」。
+        # 真正的打包清单由上一个 job 的 npm pack --dry-run 守。
+        run: |
+          PKG=~/.dsh/profiles/citest/node_modules/dsh-codearts-board
+          ls "$PKG" || exit 1
+          for bad in .data backups _bak; do
+            if [ -e "$PKG/$bad" ]; then
+              echo "::error::profile 里出现了 $bad —— 那是本机运行时状态/备份"
+              exit 1
+            fi
+          done
+          test -f "$PKG/lib/index.js" || { echo "::error::入口文件没装进去"; exit 1; }
+          test -f "$PKG/cordis.patch.yml" || { echo "::error::patch 文件没装进去"; exit 1; }
+          echo "装上去的内容干净"

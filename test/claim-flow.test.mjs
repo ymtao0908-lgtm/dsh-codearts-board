@@ -147,9 +147,13 @@ function acts(items) {
     item({ campaignId: 40, type: 'USER_LOGIN', title: '每日签到', benefitAmount: 1000 }),
   ])
   const slim = summarizeStudentCampaigns(list, true)
-  ok('slim shape has exactly the three fields', slim.length === 2 && Object.keys(slim[0]).sort().join(',') === 'alreadyClaimed,amount,title', JSON.stringify(slim[0]))
+  // 2026-12-10：slim 从三个字段加到四个 —— 多带一个 claimable。
+  // 起因：账号行原来只有 alreadyClaimed，把「未领但没资格领」（status=null +
+  // claimable=false，学生认证没做）一律写成「未领」，读起来像点一下就能领。
+  ok('slim shape has exactly the four fields', slim.length === 2 && Object.keys(slim[0]).sort().join(',') === 'alreadyClaimed,amount,claimable,title', JSON.stringify(slim[0]))
   ok('slim puts unclaimed first', slim[0].title === '学生认证礼' && slim[0].alreadyClaimed === false)
   ok('slim keeps alreadyClaimed boolean', slim[1].alreadyClaimed === true)
+  ok('slim carries claimable so the row can tell 未领 from 可领', slim[0].claimable === false && slim[1].claimable === false)
 
   const full = summarizeStudentCampaigns(list, false)
   ok('full shape keeps claimable/status/description/endTime', full[0].claimable === false && full[0].status === null && full[0].description === '完成认证后领取' && 'endTime' in full[0])

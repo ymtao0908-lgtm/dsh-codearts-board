@@ -45,6 +45,14 @@ const MUTATIONS = [
   // 空号组折叠时把里面没领的学生福利一起说出来。「余额空」不等于「没东西可拿」，
   // 实测 4 个空号各挂 4000 未领 —— 只写「N 个空号」等于把这个数藏了。
   ['lib/client.js', 'test/render-card.test.mjs', "(foldedStuUnclaimed > 0 ? '，学生福利还有 ' + fmt(foldedStuUnclaimed) + ' 未领' : '')", "''", '空号组折叠时不说未领学生福利'],
+  // 空号判据漏了学生福利：一个「现在去点就能领 4000」的号会躲进折叠行。
+  // 把这条判定摘掉，主列表里就看不到它了。
+  ['lib/client.js', 'test/render-card.test.mjs', 'if (sc && sc.some(function (x) { return x && x.claimable === true && !x.alreadyClaimed })) return false', '', '空号判据不看学生福利可领'],
+  // 「回退」后面跟负号 = 双负抵消。这条在 index.js 里，跑 quota-judge。
+  ['lib/index.js', 'test/quota-judge.test.mjs', '已用量回退 ${fmtAbs(dUsed)}', '已用量回退 ${fmtSigned(dUsed)}', 'reset 文案退回 fmtSigned（「回退 -100」）'],
+  // 已经落盘的旧文案（「回退 -100」）靠渲染时改写兜住。把这一步摘掉，
+  // 状态文件里那几十条旧 text 就会一直显示错 —— 修了后端也看不见效果。
+  ['lib/client.js', 'test/render-card.test.mjs', "return String(t || '').replace(/(回退|降了|减少|少了)\\s*-(\\d)/g, '$1 $2')", "return String(t || '')", '渲染时不修旧文案里的「回退 -100」'],
 
   // ── 服务端安全 ──
   // 这一条特别要紧：/e2e 曾经在无 token 时真扣过积分（实测 4615ms、ok:true）。

@@ -667,6 +667,106 @@ if (!process.env.LIVE_STATUS) {
     console.log('  空号组都领齐 → 不多写一句  OK');
   }
 
+  // ⑧ 学生福利**真能领**的号不许折进空号组。
+  //
+  // `isEmptyAcc` 的注释写着「它还有要人处理的动作」，原来的判据只认签到，
+  // 学生福利没算进去。当时真机上那些空号的 claimable 都是 false（认证没做），
+  // 所以没出事；但只要哪天做了认证变成 true，一个「现在去点就能拿 4000」的号
+  // 就会躲进折叠行，得先展开才看得见。
+  //
+  // 同时钉住另一半：claimable=false 的「未领」**照旧折叠** —— 那些本来就去不了
+  // （要本人过认证），把它们全留在主列表等于把折叠这个功能废掉。
+  tree = await remountWith(st(acct('有余额的号', {
+    credits: { remain: 8000, used: 8000, amount: 16000 },
+    studentCampaigns: [{ title: '别的福利', amount: 100, alreadyClaimed: true, claimable: false }],
+  }), [
+    acct('能领的号', {
+      credits: { remain: 0, used: 16000, amount: 16000 },
+      usage: { usedToday: 0, day: '2026-11-27' },
+      studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: true }],
+    }),
+  ]), 'empty-but-claimable');
+  {
+    const t = textOf(tree);
+    if (t.includes('个空号')) {
+      console.log('FAIL: 学生福利 claimable=true 的号不该折进空号组（它还有能动手的事）');
+      console.log('FAIL_EMPTY_CLAIMABLE_FOLDED');
+      process.exit(1);
+    }
+    if (!t.includes('可领')) {
+      console.log('FAIL: 能领的号留在主列表时，文案里应出现「可领」，实际：' + t.slice(0, 400));
+      console.log('FAIL_EMPTY_CLAIMABLE_TEXT');
+      process.exit(1);
+    }
+    console.log('  空号但学生福利能领 → 留在主列表  OK');
+  }
+
+  // 对照：claimable=false 的未领照旧折叠。
+  tree = await remountWith(st(acct('有余额的号', {
+    credits: { remain: 8000, used: 8000, amount: 16000 },
+    studentCampaigns: [{ title: '别的福利', amount: 100, alreadyClaimed: true, claimable: false }],
+  }), [
+    acct('领不了的号', {
+      credits: { remain: 0, used: 16000, amount: 16000 },
+      usage: { usedToday: 0, day: '2026-11-27' },
+      studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false }],
+    }),
+  ]), 'empty-unclaimable');
+  {
+    if (!textOf(tree).includes('1 个空号')) {
+      console.log('FAIL: claimable=false 的未领号照旧该折叠（否则折叠功能等于废掉）');
+      console.log('FAIL_EMPTY_UNCLAIMABLE_NOT_FOLDED');
+      process.exit(1);
+    }
+    console.log('  空号但学生福利领不了 → 照旧折叠  OK');
+  }
+
+  // ⑨ 状态文件里那批旧文案（「回退 -100」）也要在渲染时修掉。
+  //
+  // 后端已改成 fmtAbs，新记录是对的；但 quotaHistory 是从状态文件读的，
+  // 已经落盘的那几十条 text 不会自己变。真机上直到这次修完，卡片上还在写
+  // 「已用量回退 -100」——「回退」和负号互相抵消。
+  //
+  // 修的是**格式错误**，不是事实：去掉「回退/降了/减少/少了」后面多余的负号，
+  // 说的还是同一件事。别的 kind、别的字段一个字都不动。
+  //
+  // 注意：quotaNote 用的是**选中号那一条**的 quotaHistory（不是顶层），
+  // 所以 fixture 必须挂在 accounts[0] 上 —— 挂顶层的话这段根本不会渲染，
+  // 断言会假绿（第一次就踩了这个）。
+  {
+    const withQuota = Object.assign({}, status, {
+      accounts: status.accounts.map((a, i) => i === 0 ? Object.assign({}, a, {
+        // selected 必须给：quotaNote 取的是「选中号」那一条的 quotaHistory
+        // （lib/client.js:3418），没有 selected 就退回顶层 data，那段根本不渲染。
+        selected: true,
+        quotaHistory: [
+          { kind: 'reset', text: '已用量回退 -100（周期重置或被回收）', at: Date.now() - 60000 },
+          { kind: 'spend', text: '余额一次降了 1519.54（大额消耗）', at: Date.now() - 120000 },
+        ],
+      }) : a),
+      quotaEvents: [],
+    });
+    tree = await remountWith(withQuota, 'old-quota-text');
+    const t = textOf(tree);
+    if (t.includes('回退 -100')) {
+      console.log('FAIL: 旧文案「回退 -100」应在渲染时去掉负号');
+      console.log('FAIL_OLD_QUOTA_NEG');
+      process.exit(1);
+    }
+    if (!t.includes('已用量回退 100')) {
+      console.log('FAIL: 应改写成「已用量回退 100」，实际：' + t.slice(0, 400));
+      console.log('FAIL_OLD_QUOTA_FIX');
+      process.exit(1);
+    }
+    // 不许把正确的数字也改坏：1519.54 本来就没有负号。
+    if (!t.includes('余额一次降了 1519.54')) {
+      console.log('FAIL: 本来正确的文案被改坏了');
+      console.log('FAIL_OLD_QUOTA_OVERREACH');
+      process.exit(1);
+    }
+    console.log('  旧文案「回退 -100」→ 渲染时改写成「回退 100」  OK');
+  }
+
   tree = await remountWith(null, 'restore-stu');
 }
 

@@ -69,6 +69,12 @@ check('不再写死「余额未变」', !code.includes('余额未变'))
 check('有 fmtAbs 辅助函数', code.includes('function fmtAbs('))
 check('spend 那条带 dAmount > -1 前置条件', code.includes('if (dAmount > -1 && dRemain <= -500)'))
 check('reset 那条带 dAmount > -1 前置条件', code.includes('if (dAmount > -1 && dUsed < 0)'))
+// 2026-12-11：「回退」后面不能再跟负号。dUsed < 0 是这条分支的入口条件，
+// 用 fmtSigned 就永远拼出「已用量回退 -100」——方向词和负号互相抵消。
+// 真机渲染把它抓出来了（额度变化：已用量回退 -100）。
+check('reset 文案用 fmtAbs 而不是 fmtSigned',
+  code.includes('已用量回退 ${fmtAbs(dUsed)}') && !code.includes('已用量回退 ${fmtSigned(dUsed)}'))
+check('spend 文案用 fmtAbs', code.includes('余额一次降了 ${fmtAbs(dRemain)}'))
 
 console.log('== 2. 九号 11-25：10600/8883.25/1716.75 -> 500/500/0 ==')
 const t1 = judge([10600, 8883.25, 1716.75], [500, 500, 0])

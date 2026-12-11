@@ -42,6 +42,9 @@ const MUTATIONS = [
   // 「同款」指的是「跟上一行一样」。分组若按 accs 原始顺序算（而不是最终
   // 显示顺序），选中号置顶后第一行就会写成「同款」而上面没有可比的那一行。
   ['lib/client.js', 'test/render-card.test.mjs', 'buildStuGroups(mainRows.map(function (o) { return o.i }))', 'buildStuGroups(ordered.map(function (o) { return o.i }))', '学生福利分组按原始顺序而非显示顺序'],
+  // 空号组折叠时把里面没领的学生福利一起说出来。「余额空」不等于「没东西可拿」，
+  // 实测 4 个空号各挂 4000 未领 —— 只写「N 个空号」等于把这个数藏了。
+  ['lib/client.js', 'test/render-card.test.mjs', "(foldedStuUnclaimed > 0 ? '，学生福利还有 ' + fmt(foldedStuUnclaimed) + ' 未领' : '')", "''", '空号组折叠时不说未领学生福利'],
 
   // ── 服务端安全 ──
   // 这一条特别要紧：/e2e 曾经在无 token 时真扣过积分（实测 4615ms、ok:true）。

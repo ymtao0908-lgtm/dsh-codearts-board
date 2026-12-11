@@ -609,6 +609,64 @@ if (!process.env.LIVE_STATUS) {
     console.log('  「同款」前面一定有汇总行（选中号置顶也不乱）  OK');
   }
 
+  // ⑦ 空号组折叠时，里面没领的学生福利必须说出来。
+  //
+  // 实测：4 个空号每个挂着 4000 学生福利未领（合计 16000），折叠行只说
+  // 「4 个空号（尾号5859、尾号3506 等）」——「空号」二字读着像这些号没东西可拿。
+  // 余额空 ≠ 没东西领，这 16000 是能动手的。
+  tree = await remountWith(st(acct('有余额的号', {
+    credits: { remain: 8000, used: 8000, amount: 16000 },
+    studentCampaigns: [{ title: '别的福利', amount: 100, alreadyClaimed: true, claimable: false }],
+  }), [
+    acct('空号甲', {
+      credits: { remain: 0, used: 16000, amount: 16000 },
+      usage: { usedToday: 0, day: '2026-11-27' },
+      studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false }],
+    }),
+    acct('空号乙', {
+      credits: { remain: 0, used: 16000, amount: 16000 },
+      usage: { usedToday: 0, day: '2026-11-27' },
+      studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false }],
+    }),
+  ]), 'folded-stu-sum');
+  {
+    const t = textOf(tree);
+    const btn = t.split(' | ').map((x) => x.trim()).find((x) => x.indexOf('个空号') >= 0) || '';
+    if (!btn) {
+      console.log('FAIL: 应有空号折叠行，实际：' + t.slice(0, 300));
+      console.log('FAIL_FOLDED_STU_NO_ROW');
+      process.exit(1);
+    }
+    if (!btn.includes('学生福利还有 8000 未领')) {
+      console.log('FAIL: 折叠行应写出里面未领的学生福利合计 8000，实际：「' + btn + '」');
+      console.log('FAIL_FOLDED_STU_SUM');
+      process.exit(1);
+    }
+    console.log('  空号组折叠 → 带出未领学生福利合计  OK');
+  }
+
+  // 对照：全员学生福利都领齐时，折叠行不许凭空冒出这句。
+  tree = await remountWith(st(acct('有余额的号', {
+    credits: { remain: 8000, used: 8000, amount: 16000 },
+    studentCampaigns: [{ title: '别的福利', amount: 100, alreadyClaimed: true, claimable: false }],
+  }), [
+    acct('空号甲', {
+      credits: { remain: 0, used: 16000, amount: 16000 },
+      usage: { usedToday: 0, day: '2026-11-27' },
+      studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: true, claimable: false }],
+    }),
+  ]), 'folded-stu-none');
+  {
+    const t = textOf(tree);
+    const btn = t.split(' | ').map((x) => x.trim()).find((x) => x.indexOf('个空号') >= 0) || '';
+    if (btn.includes('学生福利还有')) {
+      console.log('FAIL: 都领齐时不该写「学生福利还有 N 未领」，实际：「' + btn + '」');
+      console.log('FAIL_FOLDED_STU_PHANTOM');
+      process.exit(1);
+    }
+    console.log('  空号组都领齐 → 不多写一句  OK');
+  }
+
   tree = await remountWith(null, 'restore-stu');
 }
 

@@ -10,7 +10,7 @@
 
 ```bash
 # 跟最新发布（推荐：可复现，不会跟着 main 漂）
-dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.1
+dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.3
 
 # 跟 main（要最新改动时用；可能包含未发版的内容）
 dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board
@@ -125,7 +125,7 @@ lastTurn                                   上轮思考字数、等正文多久�
 npm test
 ```
 
-28 个文件、198 个用例（`check()` 152 + `test()` 46），633 条 assert+eq 断言，另有 16 条「FAIL + process.exit」式守卫（`render-card` 那套风格）。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
+28 个文件、198 个用例（`check()` 152 + `test()` 46），633 条 assert+eq 断言，另有 26 条「FAIL + process.exit」式守卫（`render-card` 那套风格）。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
 
 - `overshoot-shrink.test.mjs` —— 自救算式、分段语义、接线结构、账本字段
 - `overshoot-e2e.test.mjs` —— 注入假传输层跑完整 `stream()`：81001 → 裁小 → 重发 → 拿到正文；连撞两次只重试一次；已吐正文不重发

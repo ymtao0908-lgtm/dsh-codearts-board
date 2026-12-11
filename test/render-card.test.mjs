@@ -414,6 +414,162 @@ if (!process.env.LIVE_STATUS) {
   tree = await remountWith(null, 'restore-act2');
 }
 
+// 学生福利那行：把「可领」与「未领」分开写（2026-12-10）。
+//
+// 为什么要守这一条：15 个号里 14 个的学生认证没做，上游回 status=null +
+// claimable=false。账号行原来只认 alreadyClaimed，于是这 14 个号全被写成
+// 「各 4000 未领」—— 读起来像点一下就到账，实际点下去只有 40001。
+// 两个分支的文案**必须不一样**，这正是这条断言要钉住的东西。
+{
+  const acct = (name, over) => Object.assign({
+    name,
+    temporary: false,
+    error: null,
+    credits: { remain: 8000, used: 8000, amount: 16000 },
+    usage: { usedToday: 0, day: '2026-11-27' },
+    checkin: { title: '每日签到', amount: 1000, alreadyClaimed: true, claimable: false },
+    // 号列表只在 accs.length > 1 时才画（lib/client.js:2029）。所以每条 fixture
+    // 都配一个「填充号」，把被测的那个放在第一位，避免被分组合并吃掉。
+    studentCampaigns: [{ title: '填充福利', amount: 100, alreadyClaimed: true, claimable: false }],
+  }, over || {});
+  // 填充号的指纹固定（已领齐 1 笔），不会和被测号合并成一组。
+  const filler = () => acct('填充号', {});
+  // 顶层那三份（credits/usage/checkin）跟着第一个号走，免得汇总条取不到数。
+  const st = (first, rest) => {
+    const list = [first].concat(rest || [filler()]);
+    return Object.assign({}, status, {
+      accounts: list, credits: list[0].credits, usage: list[0].usage, checkin: list[0].checkin,
+    });
+  };
+  const stuLine = (t) => t.split(' | ').map((x) => x.trim()).find((x) => x.startsWith('学生福利')) || '';
+
+  // ① 一笔真能领 + 一笔没资格领：两个数都要出现，且「可领」在前。
+  tree = await remountWith(st(acct('测试号', {
+    studentCampaigns: [
+      { title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: true },
+      { title: '2026年学生专属福利', amount: 5000, alreadyClaimed: false, claimable: false },
+    ],
+  })), 'stu-mixed');
+  {
+    const got = stuLine(textOf(tree));
+    const want = '学生福利可领 4000（学生认证领积分 4000）、未领 5000（2026年学生专属福利 5000）';
+    if (got !== want) {
+      console.log('FAIL: 可领与未领并存时应分两堆写，期望「' + want + '」，实际「' + got + '」');
+      console.log('FAIL_STU_MIXED');
+      process.exit(1);
+    }
+    console.log('  学生福利：可领 + 未领 并存 → 分开写  OK');
+  }
+
+  // ② 全都不能领：只许写「未领」，一个字都不许提「可领」。
+  tree = await remountWith(st(acct('测试号', {
+    studentCampaigns: [
+      { title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false },
+    ],
+  })), 'stu-unclaimed');
+  {
+    const got = stuLine(textOf(tree));
+    if (got !== '学生福利 1 笔未领共 4000：学生认证领积分 4000') {
+      console.log('FAIL: 没资格领的那笔应只写「未领」，实际「' + got + '」');
+      console.log('FAIL_STU_UNCLAIMED_TEXT');
+      process.exit(1);
+    }
+    if (got.includes('可领')) {
+      console.log('FAIL: claimable=false 的活动一个字都不该提「可领」');
+      console.log('FAIL_STU_UNCLAIMED_CLAIMABLE');
+      process.exit(1);
+    }
+    console.log('  学生福利：全都领不了 → 只写「未领」  OK');
+  }
+
+  // ③ 今天用量推不出来（usedToday=null）的号**不算空号**。
+  //
+  // 判据反过来才有这一条：原来是「只要不是 ut>0 就折进空号组」，null 直接放行，
+  // 于是一个今天可能花了几千分的号被折进折叠行，而折叠行还写死「今天 0」——
+  // 等于替它编了一个数字。拿不到就当不知道，留在主列表显示「今天 —」。
+  tree = await remountWith(st(acct('推不出用量的号', {
+    credits: { remain: 0, used: 16000, amount: 16000 },
+    usage: { usedToday: null, day: '2026-11-27' },
+  })), 'null-usage');
+  {
+    const t = textOf(tree);
+    if (t.includes('个空号')) {
+      console.log('FAIL: usedToday=null 的号不该折进空号组（那是「不知道」，不是「没花」）');
+      console.log('FAIL_NULL_USAGE_COLLAPSED');
+      process.exit(1);
+    }
+    if (!t.includes('今天 —')) {
+      console.log('FAIL: usedToday=null 时应显示「今天 —」，实际：' + t.slice(0, 300));
+      console.log('FAIL_NULL_USAGE_DASH');
+      process.exit(1);
+    }
+    console.log('  usedToday=null → 留在主列表、显示「今天 —」  OK');
+  }
+
+  // ④ 对照：真的 usedToday=0 才该折叠 —— 别把判据改宽到「永不折叠」。
+  tree = await remountWith(st(acct('真空号', {
+    credits: { remain: 0, used: 16000, amount: 16000 },
+    usage: { usedToday: 0, day: '2026-11-27' },
+  })), 'zero-usage');
+  {
+    if (!textOf(tree).includes('1 个空号')) {
+      console.log('FAIL: 余额 0、今天真没花的号应该折进空号组');
+      console.log('FAIL_ZERO_USAGE_NOT_COLLAPSED');
+      process.exit(1);
+    }
+    console.log('  usedToday=0 且余额 0 → 折进空号组  OK');
+  }
+
+  // ⑤ 空号里「拿不到签到数据」的号，不许替它写「状态 未知」。
+  //
+  // 空号的折叠行原来只有一个 alreadyClaimed 判断，checkin 为 null 时落到
+  // 「状态 未知」——「未知」读着像出了故障，实际是这个号压根没有签到活动。
+  // 三分支与主列表那一列同口径：无活动 / 已签 +N / 状态 X。
+  tree = await remountWith(st(acct('没有签到活动的号', {
+    credits: { remain: 0, used: 16000, amount: 16000 },
+    usage: { usedToday: 0, day: '2026-11-27' },
+    checkin: null,
+  })), 'no-checkin');
+  {
+    let t = textOf(tree);
+    if (!t.includes('1 个空号')) {
+      console.log('FAIL: 没有签到活动的号（余额 0、今天没花）应折进空号组');
+      console.log('FAIL_NO_CHECKIN_NOT_COLLAPSED');
+      process.exit(1);
+    }
+    // 空号组默认是折叠的 —— 要看到里面那一行，得先点开。
+    const toggle = find(tree, (n) => n.props && typeof n.props.onClick === 'function'
+      && (n.children || []).some((c) => typeof c === 'string' && c.includes('个空号')));
+    if (!toggle) {
+      console.log('FAIL: 找不到空号组的展开按钮');
+      console.log('FAIL_NO_CHECKIN_NO_TOGGLE');
+      process.exit(1);
+    }
+    toggle.props.onClick({ preventDefault() {} });
+    for (let k = 0; k < 4; k++) {
+      dirty = false;
+      effects.length = 0;
+      tree = render({ type: Card, props: {} }, 'root');
+      for (const fn of effects) fn();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    t = textOf(tree);
+    if (!t.includes('无活动')) {
+      console.log('FAIL: checkin 为 null 时应写「无活动」，实际：' + t.slice(0, 400));
+      console.log('FAIL_NO_CHECKIN_TEXT');
+      process.exit(1);
+    }
+    if (t.includes('状态 未知')) {
+      console.log('FAIL: 没有签到活动不等于「状态未知」，那是两件事');
+      console.log('FAIL_NO_CHECKIN_UNKNOWN');
+      process.exit(1);
+    }
+    console.log('  空号且无签到活动 → 写「无活动」  OK');
+  }
+
+  tree = await remountWith(null, 'restore-stu');
+}
+
 }  // end of !LIVE_STATUS block
 
 // 展开「本机用量账本」

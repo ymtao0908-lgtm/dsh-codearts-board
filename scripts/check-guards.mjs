@@ -30,6 +30,15 @@ const MUTATIONS = [
   ['lib/client.js', 'test/render-card.test.mjs', "'去活动页 →'", "'去活动页→'", '「去活动页 →」去掉箭头前的空格'],
   ['lib/client.js', 'test/render-card.test.mjs', "'本机用量账本'", "'本机用量账目'", '账本标题「账本」→「账目」'],
   ['lib/client.js', 'test/render-card.test.mjs', "' · 命中率 ' + hit(t.cacheRate)", "' · 缓存命中率 ' + hit(t.cacheRate)", '「命中率」加「缓存」前缀'],
+  // 学生福利那行：可领与未领必须分两堆写。把两堆合一（走单堆分支），
+  // 「这 14 个号点一下就到账」的错觉就回来了。断言比的是完整文案，所以守得住。
+  ['lib/client.js', 'test/render-card.test.mjs', 'if (canClaim.length > 0 && notYet.length > 0) {', 'if (false) {', '学生福利 可领/未领 合并成单堆'],
+  // 「今天用了多少推不出来」的号不许折进空号组。把这一行反过来，
+  // 一个今天可能花了几千分的号会被折叠行用「今天 0」替他编一个数字。
+  ['lib/client.js', 'test/render-card.test.mjs', 'if (ut === null) return false', 'if (ut === null) return true', 'null 用量被当成「今天没花」'],
+  // 空号行里「没有签到活动」与「状态未知」是两件事。把第一支摘掉，
+  // null 会落到「状态 未知」——读着像出了故障。
+  ['lib/client.js', 'test/render-card.test.mjs', "!eCi\n                                  ? '无活动'", "!eCi\n                                  ? '状态 未知'", '无签到活动被写成「状态 未知」'],
 
   // ── 服务端安全 ──
   // 这一条特别要紧：/e2e 曾经在无 token 时真扣过积分（实测 4615ms、ok:true）。

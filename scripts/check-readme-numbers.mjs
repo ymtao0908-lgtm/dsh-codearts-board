@@ -28,6 +28,13 @@ if (!m) {
   console.error('::error::README 里找不到那句统计（26 个文件、N 个用例…）')
   process.exit(1)
 }
+// 同一句里的另外两个数字：断言条数与「FAIL + exit」守卫条数。
+//
+// 为什么也要守：2026-12-10 实测发现 README 写着「16 条 FAIL 守卫」，
+// 实际已有 22 条 —— 加断言时没人会回头改这一句。文件数与用例数有校验，
+// 这两个没有，就成了「看着有校验其实半截」。
+const mAsserts = rd.match(/(\d+) 条 assert\+eq 断言/)
+const mGuards = rd.match(/另有 (\d+) 条「FAIL \+ process\.exit」式守卫/)
 
 const checks = [
   ['文件数', Number(m[1]), files.length],
@@ -35,6 +42,20 @@ const checks = [
   ['check 数', Number(m[3]), c],
   ['test 数', Number(m[4]), t],
 ]
+if (mAsserts) checks.push(['assert+eq 条数', Number(mAsserts[1]), a + e])
+else console.error('::warning::README 里没写「N 条 assert+eq 断言」，这条统计不受校验')
+if (mGuards) checks.push(['FAIL 守卫条数', Number(mGuards[1]), g])
+else console.error('::warning::README 里没写「另有 N 条 FAIL + process.exit 式守卫」')
+
+// README 装法里那个 tag 也必须跟上版本号。
+//
+// 2026-12-11 实测：package.json 已经 0.3.2，README 的装法还写着 `#v0.3.1`。
+// 照 README 装会装到上一个版本 —— 这比数字漂移严重得多，是「照着文档做会装错」。
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+const mTag = rd.match(/add github:[\w.-]+\/[\w.-]+#v(\d+\.\d+\.\d+)/)
+if (mTag) checks.push(['装法 tag', mTag[1], pkg.version])
+else console.error('::warning::README 里没找到带 #vX.Y.Z 的装法示例')
+
 let bad = 0
 for (const [name, claimed, actual] of checks) {
   if (claimed !== actual) {

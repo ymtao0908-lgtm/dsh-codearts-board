@@ -39,6 +39,9 @@ const MUTATIONS = [
   // 空号行里「没有签到活动」与「状态未知」是两件事。把第一支摘掉，
   // null 会落到「状态 未知」——读着像出了故障。
   ['lib/client.js', 'test/render-card.test.mjs', "!eCi\n                                  ? '无活动'", "!eCi\n                                  ? '状态 未知'", '无签到活动被写成「状态 未知」'],
+  // 「同款」指的是「跟上一行一样」。分组若按 accs 原始顺序算（而不是最终
+  // 显示顺序），选中号置顶后第一行就会写成「同款」而上面没有可比的那一行。
+  ['lib/client.js', 'test/render-card.test.mjs', 'buildStuGroups(mainRows.map(function (o) { return o.i }))', 'buildStuGroups(ordered.map(function (o) { return o.i }))', '学生福利分组按原始顺序而非显示顺序'],
 
   // ── 服务端安全 ──
   // 这一条特别要紧：/e2e 曾经在无 token 时真扣过积分（实测 4615ms、ok:true）。

@@ -567,6 +567,48 @@ if (!process.env.LIVE_STATUS) {
     console.log('  空号且无签到活动 → 写「无活动」  OK');
   }
 
+  // ⑥ 「同款」必须有指代对象 —— 它指的是「跟上一行一样」。
+  //
+  // 2026-12-11 实测揪出的错位：分组按 accs 原始顺序算，渲染按显示顺序排
+  // （选中的号置顶），于是被选中的号占着组内首行的位置却排在最后，
+  // 第一行就写成「同款 4000」—— 上面根本没有可比的那一行。
+  // 修法：分组放排序之后，按最终显示顺序定首行。
+  //
+  // 这条断言直接钉**顺序关系**，不是钉某一句文案：
+  // 三行同款福利，被选中那个号置顶后必须自己当汇总行，第一行不许是「同款」。
+  // fixture 里被选中的号故意放在 accs **最后**一位 —— 只有这样才能暴露
+  // 「按 accs 顺序分组」与「按显示顺序渲染」不一致；放在第一位两者恰好重合，
+  // 断言会假绿（实测过一次）。
+  tree = await remountWith(st(acct('甲号', {
+    studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false }],
+  }), [
+    acct('乙号', { studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false }] }),
+    acct('被选中的号', {
+      selected: true,
+      studentCampaigns: [{ title: '学生认证领积分', amount: 4000, alreadyClaimed: false, claimable: false }],
+    }),
+  ]), 'same-line-order');
+  {
+    const t = textOf(tree);
+    const stu = t.split(' | ').map((x) => x.trim()).filter((x) => x.indexOf('学生福利') === 0 || x.indexOf('同款') === 0 || /个号.*未领/.test(x));
+    if (stu.length < 2) {
+      console.log('FAIL: 三行同款福利应至少出现两条学生福利文案，实际：' + JSON.stringify(stu));
+      console.log('FAIL_SAME_ORDER_MISSING');
+      process.exit(1);
+    }
+    if (stu[0].indexOf('同款') === 0) {
+      console.log('FAIL: 第一行学生福利文案不该是「同款」—— 它上面没有可比的那一行。实际顺序：' + JSON.stringify(stu));
+      console.log('FAIL_SAME_ORDER_LEAD');
+      process.exit(1);
+    }
+    if (!/个号.*未领|未领共/.test(stu[0])) {
+      console.log('FAIL: 第一行应是汇总行（「…等 N 个号 未领」或「N 笔未领共」），实际：' + stu[0]);
+      console.log('FAIL_SAME_ORDER_FIRST_NOT_SUMMARY');
+      process.exit(1);
+    }
+    console.log('  「同款」前面一定有汇总行（选中号置顶也不乱）  OK');
+  }
+
   tree = await remountWith(null, 'restore-stu');
 }
 

@@ -158,6 +158,27 @@ npm test
 
 模型开关存在 `$DSH_HOME/.codearts-models.json`，界面上的勾选框写的就是它。
 
+### 关于 `lib/ide-login.js`（静态扫描会点名它，这里先说清）
+
+仓库里带着一份读码道 IDE 本地登录态的代码，插件市场的安全扫描器会把它报成
+「Shell 命令执行 / Base64 解码后执行」这类 warning。事实是这样：
+
+- **这条来源已经停用**（2026-11-24 起）。`lib/index.js` 的 `currentIdeCredential()` 无条件 `return null`，
+  预热、加号、`/probe` 三处调用全部经过它，所以运行时不会去碰 IDE 的任何文件。
+  停用的原因写在函数上方的注释里：用户的号全是长期 AK，而 IDE 那条是同一个账号的临时凭据，
+  按 AK 算指纹会被当成第二个账号，面板上留下一个删不掉的「假孤儿」槽位，另外每轮多打两次上游。
+- 它**只做本地读**：`%APPDATA%\codearts(-agent)\Local State` 只读；旧版布局的
+  `state.vscdb` 用 `readOnly: true` 打开，只 `SELECT` 一条记录；新版读 `secretStorage\*.enc`。
+  不写、不删、不改 IDE 的任何东西。
+- 主密钥要用 Windows 的 DPAPI 解，node 没有原生绑定，所以借一次 `powershell -NoProfile -NonInteractive`
+  调 `ProtectedData::Unprotect`——Base64 只是把密文塞进命令参数，不是「下载来一段代码执行」。
+- **不自己续期**，只读 IDE 自己续出来的结果（它的 refresh_token 是单次使用+轮转的，
+  两个消费者抢着刷会把 IDE 挤掉登录）。
+- 解出来的东西只进进程内缓存：不进日志、不进响应体、不落盘，界面上永远只有 AK 前 4 位加星号。
+
+要恢复这条来源，删掉那行 `return null` 即可，下面的逻辑原样保留；恢复前请先给加号流程补存
+`accountId`，否则同一个假孤儿问题会立刻回来。
+
 `$DSH_HOME` 的解析顺序：环境变量 → `%USERPROFILE%\.dsh` → `%USERPROFILE%`。
 
 ---

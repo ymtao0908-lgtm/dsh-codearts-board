@@ -2,6 +2,20 @@
 
 按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的写法，版本号跟语义化版本。
 
+## [Unreleased]
+
+### 新增
+
+- **账号可标记「不签到」（`skip_checkin`）**。凭据文件里给某个号写上 `"skip_checkin": true`，
+  面板的「全部领取」（POST /checkin?all=1）与单个领取都直接跳过它、**一个上游请求都不发**，
+  返回 `reason: 'skipped-by-flag'`（`ok: true`，按「跳过」计而不是「出错」）；结果里新增
+  `skippedCount`（跳过的号数）与 `attemptedCount`（真发了请求的号数），卡片分母改为
+  「签上 / 真发请求」，并提示「另有 N 个号已标记不签到」。判定口径与计划任务那一路
+  （`codearts_checkin.py` 的 `bool(it.get("skip_checkin"))`）一致。
+- 账号字段白名单补上 `skip_checkin`：此前在面板上加号/删号写回凭据文件时，会把用户手写的
+  这个标记**静默抹掉**。新增 `test/skip-checkin-all.test.mjs`、`test/skip-checkin-preserve.test.mjs`
+  钉住这两件事。
+
 ## [0.3.6] - 2026-12-11
 
 ### 修复

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-29
+
 ### 新增
 
 - **账号可标记「不签到」（`skip_checkin`）**。凭据文件里给某个号写上 `"skip_checkin": true`，
@@ -15,6 +17,12 @@
 - 账号字段白名单补上 `skip_checkin`：此前在面板上加号/删号写回凭据文件时，会把用户手写的
   这个标记**静默抹掉**。新增 `test/skip-checkin-all.test.mjs`、`test/skip-checkin-preserve.test.mjs`
   钉住这两件事。
+
+### 文档
+
+- README 补一节说明 `lib/ide-login.js`：这条凭据来源自 2026-11-24 起已停用
+  （`currentIdeCredential()` 无条件 `return null`），插件市场静态扫描点名的
+  「Shell 命令执行 / Base64 解码后执行」是误报；它只做本地只读、不续期、不落盘。
 
 ## [0.3.6] - 2026-12-11
 

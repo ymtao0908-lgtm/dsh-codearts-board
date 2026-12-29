@@ -10,7 +10,7 @@
 
 ```bash
 # 跟最新发布（推荐：可复现，不会跟着 main 漂）
-dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.6
+dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.7
 
 # 跟 main（要最新改动时用；可能包含未发版的内容）
 dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board

@@ -6,6 +6,8 @@
 
 华为云 CodeArts（码道）看板：**积分余额 / 每日签到 / 多账号选号 / 用量账本 / 输入预算闸门**，外加把 CodeArts 注册成 DSH 的一个 LLM provider。
 
+**English** — a DSH plugin that turns 华为云 CodeArts (码道) into a dashboard: credit balance, the daily check-in campaign, multiple accounts side by side, a usage ledger, and an input-size gate before a request can burn credits. It also registers CodeArts as an LLM provider inside DSH. It does not copy CodeArts' UI or business logic: every request goes to the signed `snap-access` gateway with a read-only HMAC signature (`SDK-HMAC-SHA256`). Credentials are read from env vars or a file under `$DSH_HOME`, never written to logs or responses, and the UI shows at most the first four characters of an access key. Zero runtime dependencies. MIT.
+
 只读签名直连 `snap-access` 网关（SDK-HMAC-SHA256），不复制任何 CodeArts 业务逻辑。凭据只从环境变量或 `$DSH_HOME` 下的凭据文件读，不进日志、不进响应、不进任何落盘产物；界面里永远只出现 AK 前 4 位加星号。
 
 ```bash
@@ -222,6 +224,12 @@ const rejection = ctx.connection.requestRejection(req)   // 拒绝给状态码�
 本插件对应的实测报告：[#15237](https://github.com/deepseek-ai/deepseek-harness/discussions/15237) —— 两条 ModelArts 报文的确切形态、`Tokenizer encode failed` 这个分词阶段变体，以及反推下界就地重发的完整实现与护栏。
 
 ---
+
+## 我还在维护的其它东西
+
+- [dsnovel](https://github.com/ymtao0908-lgtm/dsnovel) —— 中文小说「去 AI 味」打分与定向改写，零依赖，带在线试用页
+- [dsh-net-boost](https://github.com/ymtao0908-lgtm/dsh-net-boost) —— GitHub 镜像测速与自动切换，修的是「`github:` 插件装不上」
+- [dsh-reasoning-guard](https://github.com/ymtao0908-lgtm/dsh-reasoning-guard) —— 挂在 `llm/stream` 上的五道闸，掐掉卡死的那一次请求
 
 ## 许可
 

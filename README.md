@@ -10,7 +10,7 @@
 
 ```bash
 # 跟最新发布（推荐：可复现，不会跟着 main 漂）
-dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.7
+dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board#v0.3.8
 
 # 跟 main（要最新改动时用；可能包含未发版的内容）
 dsh plugin --profile web add github:ymtao0908-lgtm/dsh-codearts-board
@@ -125,19 +125,49 @@ lastTurn                                   上轮思考字数、等正文多久�
 npm test
 ```
 
-30 个文件、200 个用例（`check()` 154 + `test()` 46），635 条 assert+eq 断言，另有 38 条「FAIL + process.exit」式守卫（`render-card` 那套风格）。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
+31 个文件、211 个用例（`check()` 154 + `test()` 57），657 条 assert+eq 断言，另有 38 条「FAIL + process.exit」式守卫（`render-card` 那套风格）。绝大多数不碰网络，少数几条**必须**碰真网络（见下）。
 
 - `overshoot-shrink.test.mjs` —— 自救算式、分段语义、接线结构、账本字段
 - `overshoot-e2e.test.mjs` —— 注入假传输层跑完整 `stream()`：81001 → 裁小 → 重发 → 拿到正文；连撞两次只重试一次；已吐正文不重发
 - `estimate-scale.test.mjs` / `worst-ratio-restore.test.mjs` —— 系数校准与落盘恢复
 - `worst-ratio-decay.test.mjs` —— 系数回落：三条规矩、证明值不被削、落盘与恢复顺序
 - `e2e-token-gate.test.mjs` —— `/e2e` 的 token 门：判定顺序、token 不进响应、不落盘
+- `route-admission.test.mjs` —— 路由准入：宿主拒绝就到不了 handler、老宿主退回 origin 校验不锁死看板、`webServer.register` 只允许一处（防旁路注册）、`connection` 不许进 `inject`
 - `ide-login.test.mjs` —— IDE 登录态的纯函数：过期时间解析、AK 掩码边界
 - `sign-request.test.mjs` —— 签名只有一份实现、query 排序、对 body/SK 敏感
 
 两条测试真发网络请求，这是设计如此、不是遗漏：`dns-fallback.test.mjs` 要验「系统解析器坏了能不能绕开」（真问 223.5.5.5 与 httpbin.org），`fetch-decompress.test.mjs` 要验 gzip/br 解压（真打 httpbin.org，拿不到压缩体就标记跳过）。它们在断网或刚开机 DNS 未就绪时会红，判据写在文件头的「网络前提探测」那段里。
 
 关键判据都做过变异验证（把实现改回旧写法，测试必须变红）。
+
+---
+
+## 路由准入
+
+本插件在本机回环地址上注册 9 条 HTTP 路由（`/plugins/dsh-codearts-board/…`），只服务卡片自己。0.3.8 起，每条路由在进 handler 之前先过宿主的连接准入：
+
+```js
+const rejection = ctx.connection.requestRejection(req)   // 拒绝给状态码，放行给 undefined
+```
+
+这是宿主 `dsh-client-connection` 自己的判定（先跑宿主的 Host/Origin 栅栏，再要求请求带着已认证的浏览器会话或已注册的 API peer），比插件自己读请求头硬。判据来自本机宿主源码 `node_modules/@deepseek-ai/dsh-client-connection/lib/index.js:737`，用法与宿主自带插件一致（`dsh-experimental-inspector` 同样调这一句）。
+
+为什么还要接它，原来不是有 origin 校验吗：`originTrusted()` 看的是 `Origin` 头对不上 `Host`，而浏览器发 `<img src>` 这类请求**不带 Origin**——`/e2e` 就是因为这个单独加了启动期随机 token 门（它一次要真花上游积分）。插件自己判不出「这条连接是不是宿主认证的」，宿主判得出。
+
+三层关系，不是替换：
+
+| 层 | 谁判 | 挡什么 |
+| --- | --- | --- |
+| 宿主准入 | `ctx.connection.requestRejection` | 页面之外来的请求（身份不明一律 401/403） |
+| origin 校验 | 本插件 `originTrusted()` | 跨源页面发的带 Origin 的请求 |
+| token 门 | 本插件，仅 `/e2e` | 不带 Origin 的标签式触发（会花钱那条） |
+
+两个刻意的取舍，写在这里免得被当成漏洞：
+
+- **老宿主不 fail-closed。** `ctx.connection` 不存在（DSH < 0.2.3）时退回 origin 校验，并在首次命中打一行 `console.warn` 说明退回了。裸 fail-closed 会让这类宿主上整个看板 403，而本插件的路由只服务卡片。
+- **`connection` 不进 `inject`。** 声明成硬依赖会让不支持它的宿主直接装不上插件，所以走软取（`ctx.connection` 取不到再试 `ctx.get('connection')`）；`ctx.connection` 自身抛错按拒绝处理，不当成放行。
+
+`test/route-admission.test.mjs` 钉住以上四条，并用源码级断言保证以后没人绕过漏斗（`webServer.register(` 全仓只允许出现在 `safeRegister` 内）。
 
 ---
 

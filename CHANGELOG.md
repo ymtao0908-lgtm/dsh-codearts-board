@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-31
+
+### 安全
+
+- **9 条本地路由接上宿主连接准入**。每条路由在进 handler 之前先调
+  `ctx.connection.requestRejection(req)`（宿主 `dsh-client-connection` 的判定：先过它自己的
+  Host/Origin 栅栏，再要求请求带着已认证的浏览器会话或已注册的 API peer；拒绝给状态码、
+  放行给 `undefined`）。此前只有插件自己写的 `originTrusted()`，而浏览器发 `<img src>` 这类
+  请求不带 Origin —— 那道墙有洞（`/e2e` 正因如此早就单独加了 token 门）。原 `originTrusted()`
+  六处一并保留，作纵深防御的第二层。
+- 两个刻意取舍：**老宿主（DSH < 0.2.3，无 `ctx.connection`）不 fail-closed**，退回 origin 校验
+  并首次打一行 warn，否则这类宿主上整个看板会 403；**`connection` 不写进 `inject`**
+  （声明成硬依赖会让不支持的宿主直接装不上），改软取，`ctx.connection` 自身抛错按拒绝处理。
+- 新增 `test/route-admission.test.mjs`（11 条）：宿主拒绝/放行的四种形态、`requestRejection`
+  抛错与 getter 抛错都按拒绝、老宿主降级不锁死看板，外加三条源码级断言
+  （`webServer.register(` 全仓只许出现在 `safeRegister` 内、`origin-not-trusted` 不许被删、
+  `inject` 里不许出现 `connection`）。全量 `npm test` 31/31 通过。
+- 清理：删掉 `lib/index.js` 末尾两条遗留的调试注释（`// hmr probe …`、`// hmr touch …`，
+  随 0.3.3 误提交进来的垃圾行，无功能影响）。
+
 ## [0.3.7] - 2026-12-29
 
 ### 新增
